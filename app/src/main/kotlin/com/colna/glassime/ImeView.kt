@@ -119,11 +119,11 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
     }
 
     private fun applyColors() {
-        val textColor = if (dark) 0xFFA9AEB8.toInt() else 0xFF5A6068.toInt()
-        val gearColor = if (dark) 0xFF8E939B.toInt() else 0xFF8A9099.toInt()
+        val textColor = if (dark) 0xFFA9AEB8.toInt() else 0xFF6B7178.toInt()
+        val gearColor = if (dark) 0xFF8E939B.toInt() else 0xFF9AA0A8.toInt()
         clipPill.setTextColor(textColor)
         gear.setTextColor(gearColor)
-        clipPill.background = pillBackground(if (dark) 0x1FFFFFFF else 0x73FFFFFF.toInt())
+        clipPill.background = pillBackground(if (dark) 0x1FFFFFFF else 0x66FFFFFF)
         panel.setDark(dark)
         invalidate()
     }
@@ -132,7 +132,6 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         shape = GradientDrawable.RECTANGLE
         cornerRadius = dp(15f)
         setColor(color)
-        setStroke(dp(1f).toInt(), if (dark) 0x1FFFFFFF else 0x59FFFFFF)
     }
 
     @SuppressLint("SetTextI18n")
@@ -277,19 +276,19 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
             !glassActive ->
                 LinearGradient(0f, 0f, 0f, h.toFloat(), 0xFFF4F6F9.toInt(), 0xFFF4F6F9.toInt(), Shader.TileMode.CLAMP)
             dark ->
-                LinearGradient(0f, 0f, 0f, h.toFloat(), 0xF214161B.toInt(), 0xE60F1115.toInt(), Shader.TileMode.CLAMP)
+                LinearGradient(0f, 0f, 0f, h.toFloat(), 0xEE17191E.toInt(), 0xE0111317.toInt(), Shader.TileMode.CLAMP)
             else ->
-                LinearGradient(0f, 0f, 0f, h.toFloat(), 0xD6F8FAFD.toInt(), 0xC4EDF1F6.toInt(), Shader.TileMode.CLAMP)
+                LinearGradient(0f, 0f, 0f, h.toFloat(), 0xDCF7F9FC.toInt(), 0xCCEFF3F7.toInt(), Shader.TileMode.CLAMP)
         }
         canvas.drawPath(bgPath, bgPaint)
 
         // 顶部一条高光，玻璃的边
-        edgePaint.color = if (dark) 0x2EFFFFFF else 0x99FFFFFF.toInt()
+        edgePaint.color = if (dark) 0x1FFFFFFF else 0x59FFFFFF
         edgePaint.style = Paint.Style.STROKE
         canvas.drawPath(bgPath, edgePaint)
 
         // 顶上那根小横条，暗示可以拖动
-        handlePaint.color = if (dark) 0x33FFFFFF else 0x26000000
+        handlePaint.color = if (dark) 0x2EFFFFFF else 0x1F000000
         canvas.drawRoundRect(
             RectF(w / 2f - dp(20f), dp(6f), w / 2f + dp(20f), dp(10f)),
             dp(2f), dp(2f), handlePaint,

@@ -176,93 +176,72 @@ class KeySurface(context: Context) : View(context) {
     private fun drawKey(canvas: Canvas, index: Int, key: Key, r: RectF) {
         val isPressed = index == pressed
         val progress = if (isPressed) pressProgress else 0f
-        val radius = dp(10f)
+        // 空格和回车做成胶囊，其它键大圆角；统一不带描边
+        val capsule = key.type == Key.T_SPACE || key.type == Key.T_ENTER
+        val radius = if (capsule) r.height() / 2f else dp(11f)
 
         val rect = if (progress <= 0.001f) {
             r
         } else {
-            // 按下去轻微缩一点，手感更实
-            val scale = 1f - 0.03f * progress
+            val scale = 1f - 0.035f * progress
             val cx = r.centerX()
             val cy = r.centerY()
             val halfW = r.width() / 2f * scale
             val halfH = r.height() / 2f * scale
             RectF(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
         }
-
-        // 底部投影（用独立的 Paint：同一个 Paint 改过 alpha 会污染后面的填充）
-        val shadow = RectF(rect)
-        shadow.offset(0f, dp(2f))
-        shadowPaint.color = if (dark) 0x33000000 else 0x14000000
-        canvas.drawRoundRect(shadow, radius, radius, shadowPaint)
-        keyPaint.alpha = 255
+        val drawRadius = if (capsule) rect.height() / 2f else dp(11f)
 
         val accentActive = key.type == Key.T_ENTER || (key.type == Key.T_SHIFT && shiftState != 0)
-        if (accentActive) {
-            keyPaint.shader = LinearGradient(
-                rect.left, rect.top, rect.left, rect.bottom,
-                if (progress > 0.5f) 0xFF2F6FD0.toInt() else 0xFF5A9BE8.toInt(),
-                0xFF2F6FD0.toInt(),
-                Shader.TileMode.CLAMP,
-            )
-        } else if (!glass) {
-            keyPaint.shader = null
-            keyPaint.color = when {
-                isPressed -> if (dark) 0xFF3A3D45.toInt() else 0xFFD3D8DF.toInt()
-                isModifierKey(key) -> if (dark) 0xFF2B2E35.toInt() else 0xFFE1E5EA.toInt()
-                else -> if (dark) 0xFF34373F.toInt() else 0xFFF7F9FB.toInt()
+        when {
+            accentActive -> {
+                keyPaint.shader = LinearGradient(
+                    rect.left, rect.top, rect.left, rect.bottom,
+                    if (progress > 0.5f) 0xFF2F65D0.toInt() else 0xFF4C8DF6.toInt(),
+                    0xFF3B70E8.toInt(),
+                    Shader.TileMode.CLAMP,
+                )
             }
-        } else {
-            val top: Int
-            val bottom: Int
-            if (isPressed) {
-                top = if (dark) 0x66FFFFFF else 0x59FFFFFF
-                bottom = top
-            } else if (isModifierKey(key)) {
-                if (dark) {
-                    top = 0x2AFFFFFF
-                    bottom = 0x0AFFFFFF
-                } else {
-                    top = 0xC6FFFFFF.toInt()
-                    bottom = 0x8AFFFFFF.toInt()
-                }
-            } else {
-                if (dark) {
-                    top = 0x3AFFFFFF
-                    bottom = 0x12FFFFFF
-                } else {
-                    top = 0xF2FFFFFF.toInt()
-                    bottom = 0xC2FFFFFF.toInt()
+            !glass -> {
+                keyPaint.shader = null
+                keyPaint.color = when {
+                    isModifierKey(key) -> if (dark) 0xFF2A2D33.toInt() else 0xFFEDF0F4.toInt()
+                    else -> if (dark) 0xFF33363D.toInt() else 0xFFFAFBFC.toInt()
                 }
             }
-            keyPaint.shader = LinearGradient(rect.left, rect.top, rect.left, rect.bottom, top, bottom, Shader.TileMode.CLAMP)
+            else -> {
+                val alpha = when {
+                    isModifierKey(key) -> if (dark) 0x18FFFFFF else 0x73FFFFFF
+                    else -> if (dark) 0x2EFFFFFF else 0xE6FFFFFF.toInt()
+                }
+                keyPaint.shader = null
+                keyPaint.color = alpha
+            }
         }
-        canvas.drawRoundRect(rect, radius, radius, keyPaint)
+        keyPaint.alpha = 255
+        canvas.drawRoundRect(rect, drawRadius, drawRadius, keyPaint)
         keyPaint.shader = null
 
-        // 按下时叠一层柔和的亮/暗，代替生硬的色块
+        // 按下：一层很淡的高光，不改变形状
         if (progress > 0.01f) {
-            keyPaint.shader = null
-            keyPaint.color = if (dark) {
-                ((0x22 * progress).toInt() shl 24) or 0xFFFFFF
+            keyPaint.color = if (accentActive) {
+                ((0x26 * progress).toInt() shl 24) or 0xFFFFFF
+            } else if (dark) {
+                ((0x1A * progress).toInt() shl 24) or 0xFFFFFF
             } else {
-                ((0x1C * progress).toInt() shl 24)
+                ((0x14 * progress).toInt() shl 24)
             }
-            canvas.drawRoundRect(rect, radius, radius, keyPaint)
+            canvas.drawRoundRect(rect, drawRadius, drawRadius, keyPaint)
             keyPaint.alpha = 255
         }
 
-        // 玻璃边缘：一圈很淡的描边
-        strokePaint.color = if (dark) 0x3DFFFFFF else 0xB3FFFFFF.toInt()
-        canvas.drawRoundRect(rect, radius, radius, strokePaint)
-
         var label = key.label
         labelPaint.color = keyTextColor(key)
-        labelPaint.typeface = if (key.type == Key.T_CHAR) mediumTypeface else regularTypeface
+        labelPaint.typeface = if (isModifierKey(key) || key.type == Key.T_SPACE) regularTypeface else mediumTypeface
 
-        var textSize = minOf(rect.height() * 0.42f, rect.width() * 0.52f)
+        var textSize = minOf(rect.height() * 0.40f, rect.width() * 0.50f)
         if (key.type == Key.T_SPACE) {
-            textSize = minOf(rect.height() * 0.24f, rect.width() * 0.18f)
+            textSize = minOf(rect.height() * 0.22f, rect.width() * 0.16f)
             label = "space"
         }
         labelPaint.textSize = textSize
@@ -277,7 +256,7 @@ class KeySurface(context: Context) : View(context) {
         canvas.drawText(label, rect.centerX(), baseline, labelPaint)
 
         if (key.type == Key.T_SHIFT && shiftState == 2) {
-            bubbleTextPaint.color = if (dark) 0xFF7FB2E5.toInt() else 0xFF2F6FD0.toInt()
+            bubbleTextPaint.color = if (dark) 0xFF7FB2E5.toInt() else 0xFF3B70E8.toInt()
             canvas.drawCircle(rect.centerX(), rect.bottom - dp(9f), dp(2.2f), bubbleTextPaint)
         }
     }
