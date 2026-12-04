@@ -28,6 +28,11 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bubblePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bubbleTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+    }
     private val bgPath = Path()
     private val bgRect = RectF()
 
@@ -56,19 +61,22 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER_VERTICAL
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(dp(12).toInt(), 0, dp(12).toInt(), 0)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            letterSpacing = 0.02f
+            setPadding(dp(14).toInt(), 0, dp(14).toInt(), 0)
         }
 
         gear = TextView(service).apply {
             text = "⚙"
             gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             isClickable = true
             setOnClickListener { service.openSettings() }
         }
 
         panel = ClipboardPanel(service)
+
+        surface.onPressVisualChanged = { invalidate() }
 
         addView(surface)
         addView(clipPill)
@@ -86,6 +94,11 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         applyColors()
         service.clips.addListener(clipListener)
         refreshClipPill()
+
+        // 上浮入场
+        alpha = 0f
+        translationY = dp(22f)
+        animate().alpha(1f).translationY(0f).setDuration(180).start()
     }
 
     fun onHide() {
@@ -106,10 +119,11 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
     }
 
     private fun applyColors() {
-        val textColor = if (dark) 0xFFC9CDD4.toInt() else 0xFF4A4F57.toInt()
+        val textColor = if (dark) 0xFFA9AEB8.toInt() else 0xFF5A6068.toInt()
+        val gearColor = if (dark) 0xFF8E939B.toInt() else 0xFF8A9099.toInt()
         clipPill.setTextColor(textColor)
-        gear.setTextColor(textColor)
-        clipPill.background = pillBackground(if (dark) 0x1AFFFFFF else 0x59FFFFFF.toInt())
+        gear.setTextColor(gearColor)
+        clipPill.background = pillBackground(if (dark) 0x1FFFFFFF else 0x73FFFFFF.toInt())
         panel.setDark(dark)
         invalidate()
     }
@@ -118,6 +132,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         shape = GradientDrawable.RECTANGLE
         cornerRadius = dp(15f)
         setColor(color)
+        setStroke(dp(1f).toInt(), if (dark) 0x1FFFFFFF else 0x59FFFFFF)
     }
 
     @SuppressLint("SetTextI18n")
@@ -141,10 +156,23 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
-        // 键盘高度跟着屏幕走：手机大概 35%，平板上不至于矮成一条
-        val screenDp = resources.displayMetrics.heightPixels / density
+        val maxHeight = MeasureSpec.getSize(heightMeasureSpec)
+        val mode = MeasureSpec.getMode(heightMeasureSpec)
+
+        // 输入法服务拿到的 displayMetrics 在平板竖屏时可能是横屏那套，
+        // 所以用「宽高较大者」当竖直方向，再按系统给的最大高度封顶。
+        val metrics = resources.displayMetrics
+        val longSide = maxOf(metrics.widthPixels, metrics.heightPixels).toFloat()
+        val shortSide = minOf(metrics.widthPixels, metrics.heightPixels).toFloat()
+        // 用屏幕本身的宽高判断方向；不能用系统给的 maxHeight，它会随着窗口高度来回变
+        val portrait = metrics.heightPixels >= metrics.widthPixels
+        val screenDp = (if (portrait) longSide else shortSide) / density
+
         val keyboardDp = (screenDp * 0.34f).coerceIn(250f, 430f)
-        val height = dp(CLIP_BAR_HEIGHT_DP + keyboardDp).toInt()
+        var height = dp(CLIP_BAR_HEIGHT_DP + keyboardDp).toInt()
+        if (mode != MeasureSpec.UNSPECIFIED) {
+            height = minOf(height, maxHeight)
+        }
         setMeasuredDimension(width, height)
 
         val exactlyW = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY)
@@ -182,10 +210,62 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
 
     override fun generateLayoutParams(p: LayoutParams): LayoutParams = p
 
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        drawKeyBubble(canvas)
+    }
+
+    /** 按下的字母在键上方浮起来，画在父容器上才能越出键盘的边界。 */
+    private fun drawKeyBubble(canvas: Canvas) {
+        val label = surface.previewLabel() ?: return
+        val keyRect = surface.previewRect() ?: return
+        val progress = surface.previewProgress()
+        if (progress <= 0.05f) return
+
+        val top0 = surface.top.toFloat()
+        val r = RectF(keyRect.left, keyRect.top + top0, keyRect.right, keyRect.bottom + top0)
+
+        val bubbleH = r.height() * 1.18f
+        val bubbleW = r.width() * 1.06f
+        val cx = r.centerX()
+        val preferredTop = r.top - bubbleH - dp(6f)
+        val top = maxOf(preferredTop, dp(4f))
+        val scale = 0.9f + 0.1f * progress
+        val halfW = bubbleW / 2f * scale
+        val halfH = bubbleH / 2f * scale
+        val centerY = top + bubbleH / 2f
+        val bubble = RectF(cx - halfW, centerY - halfH, cx + halfW, centerY + halfH)
+
+        // 投影
+        bubblePaint.shader = null
+        bubblePaint.color = if (dark) 0x66000000 else 0x33000000
+        val shadow = RectF(bubble)
+        shadow.offset(0f, dp(3f))
+        canvas.drawRoundRect(shadow, dp(14f), dp(14f), bubblePaint)
+
+        bubblePaint.shader = LinearGradient(
+            bubble.left, bubble.top, bubble.left, bubble.bottom,
+            if (dark) 0xFF2A2E36.toInt() else 0xFFFFFFFF.toInt(),
+            if (dark) 0xFF1B1E24.toInt() else 0xFFEFF3F8.toInt(),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRoundRect(bubble, dp(14f), dp(14f), bubblePaint)
+        bubblePaint.shader = null
+
+        edgePaint.color = if (dark) 0x40FFFFFF else 0xE6FFFFFF.toInt()
+        edgePaint.style = Paint.Style.STROKE
+        canvas.drawRoundRect(bubble, dp(14f), dp(14f), edgePaint)
+
+        bubbleTextPaint.color = if (dark) 0xFFF5F6F8.toInt() else 0xFF101215.toInt()
+        bubbleTextPaint.textSize = minOf(bubble.height() * 0.5f, bubble.width() * 0.6f)
+        val baseline = bubble.centerY() - (bubbleTextPaint.ascent() + bubbleTextPaint.descent()) / 2f
+        canvas.drawText(label, bubble.centerX(), baseline, bubbleTextPaint)
+    }
+
     override fun onDraw(canvas: Canvas) {
         val w = width
         val h = height
-        val radius = dp(26f)
+        val radius = dp(30f)
 
         bgPath.reset()
         bgRect.set(0f, 0f, w.toFloat(), h + radius)
@@ -193,25 +273,25 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
 
         bgPaint.shader = when {
             !glassActive && dark ->
-                LinearGradient(0f, 0f, 0f, h.toFloat(), 0xFF17191E.toInt(), 0xFF17191E.toInt(), Shader.TileMode.CLAMP)
+                LinearGradient(0f, 0f, 0f, h.toFloat(), 0xFF15171C.toInt(), 0xFF15171C.toInt(), Shader.TileMode.CLAMP)
             !glassActive ->
-                LinearGradient(0f, 0f, 0f, h.toFloat(), 0xFFF2F5F8.toInt(), 0xFFF2F5F8.toInt(), Shader.TileMode.CLAMP)
+                LinearGradient(0f, 0f, 0f, h.toFloat(), 0xFFF4F6F9.toInt(), 0xFFF4F6F9.toInt(), Shader.TileMode.CLAMP)
             dark ->
-                LinearGradient(0f, 0f, 0f, h.toFloat(), 0xEE16181D.toInt(), 0xDD16181D.toInt(), Shader.TileMode.CLAMP)
+                LinearGradient(0f, 0f, 0f, h.toFloat(), 0xF214161B.toInt(), 0xE60F1115.toInt(), Shader.TileMode.CLAMP)
             else ->
-                LinearGradient(0f, 0f, 0f, h.toFloat(), 0xC4EAEEF3.toInt(), 0xB4E2E7EE.toInt(), Shader.TileMode.CLAMP)
+                LinearGradient(0f, 0f, 0f, h.toFloat(), 0xD6F8FAFD.toInt(), 0xC4EDF1F6.toInt(), Shader.TileMode.CLAMP)
         }
         canvas.drawPath(bgPath, bgPaint)
 
         // 顶部一条高光，玻璃的边
-        edgePaint.color = if (dark) 0x24FFFFFF else 0x88FFFFFF.toInt()
+        edgePaint.color = if (dark) 0x2EFFFFFF else 0x99FFFFFF.toInt()
         edgePaint.style = Paint.Style.STROKE
         canvas.drawPath(bgPath, edgePaint)
 
         // 顶上那根小横条，暗示可以拖动
         handlePaint.color = if (dark) 0x33FFFFFF else 0x26000000
         canvas.drawRoundRect(
-            RectF(w / 2f - dp(18f), dp(5f), w / 2f + dp(18f), dp(9f)),
+            RectF(w / 2f - dp(20f), dp(6f), w / 2f + dp(20f), dp(10f)),
             dp(2f), dp(2f), handlePaint,
         )
 
@@ -219,6 +299,6 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
     }
 
     companion object {
-        private const val CLIP_BAR_HEIGHT_DP = 44f
+        private const val CLIP_BAR_HEIGHT_DP = 46f
     }
 }

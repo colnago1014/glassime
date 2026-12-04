@@ -1,5 +1,6 @@
 package com.colna.glassime
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.LinearGradient
@@ -11,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 
 /**
  * 键盘本体：自己画每一颗键，自己处理触摸。
@@ -34,15 +36,22 @@ class KeySurface(context: Context) : View(context) {
     private val handler = Handler(Looper.getMainLooper())
 
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = dp(1f)
     }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
-        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
     }
-    private val pressedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val bubblePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bubbleTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
+
+    private val mediumTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private val regularTypeface = Typeface.create("sans-serif", Typeface.NORMAL)
 
     private val keys = ArrayList<Key>()
     private val rects = ArrayList<RectF>()
@@ -57,6 +66,12 @@ class KeySurface(context: Context) : View(context) {
     private var lastShiftTap = 0L
     private var dark = false
     private var glass = true
+
+    private var pressProgress = 0f
+    private var pressAnimator: ValueAnimator? = null
+
+    /** 父容器要跟着重绘，气泡才能画在键盘上方的区域里。 */
+    var onPressVisualChanged: (() -> Unit)? = null
 
     private val repeater = object : Runnable {
         override fun run() {
@@ -100,9 +115,9 @@ class KeySurface(context: Context) : View(context) {
         val rows = KeyboardLayout.rows(symbolsMode, shiftState != 0)
         val rowCount = rows.size
 
-        val sidePad = dp(4f)
-        val hGap = dp(3f)
-        val vGap = dp(6f)
+        val sidePad = dp(6f)
+        val hGap = dp(4f)
+        val vGap = dp(8f)
         val rowHeight = (h - vGap * (rowCount - 1)) / rowCount
 
         var y = 0f
@@ -132,101 +147,176 @@ class KeySurface(context: Context) : View(context) {
         }
     }
 
-    private fun keyTextColor(key: Key): Int {
-        if (key.type == Key.T_ENTER || (key.type == Key.T_SHIFT && shiftState != 0)) {
-            return 0xFFFFFFFF.toInt()
-        }
-        return if (dark) 0xFFF2F3F5.toInt() else 0xFF1B1D24.toInt()
+    /** 当前按下的字符键要显示的气泡内容；不是字符键返回 null。 */
+    fun previewLabel(): String? {
+        if (pressed !in keys.indices) return null
+        val key = keys[pressed]
+        if (key.type != Key.T_CHAR) return null
+        var text = key.value ?: return null
+        if (shiftState != 0 && text.length == 1 && text[0].isLetter()) text = text.uppercase()
+        return text
     }
+
+    fun previewRect(): RectF? = if (pressed in rects.indices) RectF(rects[pressed]) else null
+
+    fun previewProgress(): Float = pressProgress
 
     private fun isModifierKey(key: Key): Boolean = when (key.type) {
         Key.T_SHIFT, Key.T_BACKSPACE, Key.T_MODE, Key.T_SETTINGS, Key.T_CLIPBOARD, Key.T_HIDE -> true
         else -> false
     }
 
-    private fun drawKey(canvas: Canvas, index: Int, key: Key, r: RectF) {
-        val radius = dp(9f)
-        val pressedNow = index == pressed
+    private fun keyTextColor(key: Key): Int {
+        if (key.type == Key.T_ENTER || (key.type == Key.T_SHIFT && shiftState != 0)) {
+            return 0xFFFFFFFF.toInt()
+        }
+        return if (dark) 0xFFEDEFF2.toInt() else 0xFF15171C.toInt()
+    }
 
-        // 底部一条淡淡的投影，按键才有一点厚度
-        val shadow = RectF(r)
-        shadow.offset(0f, dp(1.5f))
-        keyPaint.shader = null
-        keyPaint.color = if (dark) 0x33000000 else 0x1A000000
-        canvas.drawRoundRect(shadow, radius, radius, keyPaint)
+    private fun drawKey(canvas: Canvas, index: Int, key: Key, r: RectF) {
+        val isPressed = index == pressed
+        val progress = if (isPressed) pressProgress else 0f
+        val radius = dp(10f)
+
+        val rect = if (progress <= 0.001f) {
+            r
+        } else {
+            // 按下去轻微缩一点，手感更实
+            val scale = 1f - 0.03f * progress
+            val cx = r.centerX()
+            val cy = r.centerY()
+            val halfW = r.width() / 2f * scale
+            val halfH = r.height() / 2f * scale
+            RectF(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
+        }
+
+        // 底部投影（用独立的 Paint：同一个 Paint 改过 alpha 会污染后面的填充）
+        val shadow = RectF(rect)
+        shadow.offset(0f, dp(2f))
+        shadowPaint.color = if (dark) 0x33000000 else 0x14000000
+        canvas.drawRoundRect(shadow, radius, radius, shadowPaint)
+        keyPaint.alpha = 255
 
         val accentActive = key.type == Key.T_ENTER || (key.type == Key.T_SHIFT && shiftState != 0)
         if (accentActive) {
             keyPaint.shader = LinearGradient(
-                r.left, r.top, r.left, r.bottom,
-                if (pressedNow) 0xFF2B6CB0.toInt() else 0xFF4A8FE0.toInt(),
-                0xFF2B6CB0.toInt(),
+                rect.left, rect.top, rect.left, rect.bottom,
+                if (progress > 0.5f) 0xFF2F6FD0.toInt() else 0xFF5A9BE8.toInt(),
+                0xFF2F6FD0.toInt(),
                 Shader.TileMode.CLAMP,
             )
         } else if (!glass) {
-            // 没有模糊可用时用实色，避免半透明叠在花花绿绿的背景上糊成一团
             keyPaint.shader = null
             keyPaint.color = when {
-                pressedNow -> if (dark) 0xFF3A3D45.toInt() else 0xFFD3D8DF.toInt()
+                isPressed -> if (dark) 0xFF3A3D45.toInt() else 0xFFD3D8DF.toInt()
                 isModifierKey(key) -> if (dark) 0xFF2B2E35.toInt() else 0xFFE1E5EA.toInt()
                 else -> if (dark) 0xFF34373F.toInt() else 0xFFF7F9FB.toInt()
             }
         } else {
             val top: Int
             val bottom: Int
-            if (pressedNow) {
+            if (isPressed) {
                 top = if (dark) 0x66FFFFFF else 0x59FFFFFF
                 bottom = top
             } else if (isModifierKey(key)) {
                 if (dark) {
-                    top = 0x2EFFFFFF
-                    bottom = 0x0FFFFFFF
+                    top = 0x2AFFFFFF
+                    bottom = 0x0AFFFFFF
                 } else {
-                    top = 0xB8FFFFFF.toInt()
-                    bottom = 0x6BFFFFFF
+                    top = 0xC6FFFFFF.toInt()
+                    bottom = 0x8AFFFFFF.toInt()
                 }
             } else {
                 if (dark) {
-                    top = 0x3DFFFFFF
-                    bottom = 0x14FFFFFF
+                    top = 0x3AFFFFFF
+                    bottom = 0x12FFFFFF
                 } else {
-                    top = 0xF0FFFFFF.toInt()
-                    bottom = 0xA6FFFFFF.toInt()
+                    top = 0xF2FFFFFF.toInt()
+                    bottom = 0xC2FFFFFF.toInt()
                 }
             }
-            keyPaint.shader = LinearGradient(r.left, r.top, r.left, r.bottom, top, bottom, Shader.TileMode.CLAMP)
+            keyPaint.shader = LinearGradient(rect.left, rect.top, rect.left, rect.bottom, top, bottom, Shader.TileMode.CLAMP)
         }
-        canvas.drawRoundRect(r, radius, radius, keyPaint)
+        canvas.drawRoundRect(rect, radius, radius, keyPaint)
         keyPaint.shader = null
 
-        // 玻璃边缘：上面一道亮边，下面一道暗边
-        strokePaint.color = if (dark) 0x55FFFFFF else 0xCCFFFFFF.toInt()
-        canvas.drawRoundRect(r, radius, radius, strokePaint)
+        // 按下时叠一层柔和的亮/暗，代替生硬的色块
+        if (progress > 0.01f) {
+            keyPaint.shader = null
+            keyPaint.color = if (dark) {
+                ((0x22 * progress).toInt() shl 24) or 0xFFFFFF
+            } else {
+                ((0x1C * progress).toInt() shl 24)
+            }
+            canvas.drawRoundRect(rect, radius, radius, keyPaint)
+            keyPaint.alpha = 255
+        }
+
+        // 玻璃边缘：一圈很淡的描边
+        strokePaint.color = if (dark) 0x3DFFFFFF else 0xB3FFFFFF.toInt()
+        canvas.drawRoundRect(rect, radius, radius, strokePaint)
 
         var label = key.label
         labelPaint.color = keyTextColor(key)
+        labelPaint.typeface = if (key.type == Key.T_CHAR) mediumTypeface else regularTypeface
 
-        var textSize = minOf(r.height() * 0.44f, r.width() * 0.56f)
+        var textSize = minOf(rect.height() * 0.42f, rect.width() * 0.52f)
         if (key.type == Key.T_SPACE) {
-            textSize = minOf(r.height() * 0.26f, r.width() * 0.2f)
+            textSize = minOf(rect.height() * 0.24f, rect.width() * 0.18f)
             label = "space"
         }
         labelPaint.textSize = textSize
 
         val measured = labelPaint.measureText(label)
-        val maxWidth = r.width() * 0.84f
+        val maxWidth = rect.width() * 0.82f
         if (measured > maxWidth && maxWidth > 0) {
             labelPaint.textSize = textSize * maxWidth / measured
         }
 
-        val baseline = r.centerY() - (labelPaint.ascent() + labelPaint.descent()) / 2f
-        canvas.drawText(label, r.centerX(), baseline, labelPaint)
+        val baseline = rect.centerY() - (labelPaint.ascent() + labelPaint.descent()) / 2f
+        canvas.drawText(label, rect.centerX(), baseline, labelPaint)
 
-        // 锁定大写时在 Shift 位置点一个小圆点
         if (key.type == Key.T_SHIFT && shiftState == 2) {
-            pressedPaint.color = if (dark) 0xFF7FB2E5.toInt() else 0xFFFFFFFF.toInt()
-            canvas.drawCircle(r.centerX(), r.bottom - dp(8f), dp(2.2f), pressedPaint)
+            bubbleTextPaint.color = if (dark) 0xFF7FB2E5.toInt() else 0xFF2F6FD0.toInt()
+            canvas.drawCircle(rect.centerX(), rect.bottom - dp(9f), dp(2.2f), bubbleTextPaint)
         }
+    }
+
+    /** 按下字母时，键上方浮起一个放大气泡。 */
+    private fun drawPreview(canvas: Canvas, key: Key, r: RectF, progress: Float) {
+        if (key.type != Key.T_CHAR || key.value == null) return
+
+        val bubbleH = r.height() * 1.08f
+        val bubbleW = r.width() * 0.96f
+        val gap = dp(8f)
+        val cx = r.centerX()
+        var top = r.top - bubbleH - gap
+        if (top < gap) top = gap
+        val rect = RectF(cx - bubbleW / 2f, top, cx + bubbleW / 2f, top + bubbleH)
+
+        val scale = 0.86f + 0.14f * progress
+        val halfW = rect.width() / 2f * scale
+        val halfH = rect.height() / 2f * scale
+        val scaled = RectF(cx - halfW, rect.centerY() - halfH, cx + halfW, rect.centerY() + halfH)
+
+        bubblePaint.shader = LinearGradient(
+            scaled.left, scaled.top, scaled.left, scaled.bottom,
+            if (dark) 0xF22A2D34.toInt() else 0xFAFFFFFF.toInt(),
+            if (dark) 0xF21C1E24.toInt() else 0xF2EDF1F6.toInt(),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRoundRect(scaled, dp(12f), dp(12f), bubblePaint)
+        bubblePaint.shader = null
+
+        strokePaint.color = if (dark) 0x3DFFFFFF else 0xCCFFFFFF.toInt()
+        canvas.drawRoundRect(scaled, dp(12f), dp(12f), strokePaint)
+
+        var text = key.value ?: return
+        if (shiftState != 0 && text.length == 1 && text[0].isLetter()) text = text.uppercase()
+        bubbleTextPaint.color = if (dark) 0xFFF5F6F8.toInt() else 0xFF101215.toInt()
+        bubbleTextPaint.textSize = minOf(scaled.height() * 0.52f, scaled.width() * 0.6f)
+        val baseline = scaled.centerY() - (bubbleTextPaint.ascent() + bubbleTextPaint.descent()) / 2f
+        canvas.drawText(text, scaled.centerX(), baseline, bubbleTextPaint)
     }
 
     private fun indexAt(x: Float, y: Float): Int {
@@ -236,6 +326,20 @@ class KeySurface(context: Context) : View(context) {
         return -1
     }
 
+    private fun animatePress(target: Float, duration: Long) {
+        pressAnimator?.cancel()
+        pressAnimator = ValueAnimator.ofFloat(pressProgress, target).apply {
+            this.duration = duration
+            interpolator = DecelerateInterpolator()
+            addUpdateListener {
+                pressProgress = it.animatedValue as Float
+                invalidate()
+                onPressVisualChanged?.invoke()
+            }
+            start()
+        }
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -243,7 +347,7 @@ class KeySurface(context: Context) : View(context) {
                 if (index < 0) return false
                 pressed = index
                 longPressConsumed = false
-                invalidate()
+                animatePress(1f, 90L)
                 val key = keys[index]
                 emitFeedback(key)
                 if (key.type == Key.T_BACKSPACE) {
@@ -259,6 +363,8 @@ class KeySurface(context: Context) : View(context) {
                 if (index != pressed) {
                     cancelRepeat()
                     pressed = index
+                    pressProgress = 0f
+                    if (index >= 0) animatePress(1f, 70L)
                     invalidate()
                 }
                 return true
@@ -268,8 +374,8 @@ class KeySurface(context: Context) : View(context) {
                 cancelRepeat()
                 if (pressed >= 0) {
                     val index = pressed
+                    animatePress(0f, 120L)
                     pressed = -1
-                    invalidate()
                     if (index < keys.size && indexAt(event.x, event.y) == index) {
                         val skip = longPressConsumed && keys[index].type == Key.T_BACKSPACE
                         if (!skip) dispatch(keys[index])
@@ -281,6 +387,7 @@ class KeySurface(context: Context) : View(context) {
 
             MotionEvent.ACTION_CANCEL -> {
                 cancelRepeat()
+                animatePress(0f, 120L)
                 pressed = -1
                 longPressConsumed = false
                 invalidate()

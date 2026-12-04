@@ -84,7 +84,7 @@ class SettingsActivity : Activity() {
         addSwitch(root, "按键震动", "每按一下给一点反馈", prefs.hapticsEnabled) { checked ->
             prefs.hapticsEnabled = checked
         }
-        addSwitch(root, "按键音效", "跟着系统触感音效走，系统静音就不响", prefs.soundEnabled) { checked ->
+        addSwitch(root, "按键音效", "系统铃声静音时自动改走媒体音量", prefs.soundEnabled) { checked ->
             prefs.soundEnabled = checked
         }
 
