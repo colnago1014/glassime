@@ -27,9 +27,14 @@ class Prefs(context: Context) {
         get() = sp.getInt("blur_strength", 55)
         set(value) = sp.edit().putInt("blur_strength", value.coerceIn(0, 100)).apply()
 
-    var darkGlass: Boolean
-        get() = sp.getBoolean("dark_glass", false)
-        set(value) = sp.edit().putBoolean("dark_glass", value).apply()
+    /** 0 跟随系统 / 1 浅色 / 2 深色。旧版本只有 dark_glass 布尔值，这里兼容一下。 */
+    var themeMode: Int
+        get() {
+            val stored = sp.getInt("theme_mode", -1)
+            if (stored >= 0) return stored
+            return if (sp.getBoolean("dark_glass", false)) Theme.MODE_DARK else Theme.MODE_SYSTEM
+        }
+        set(value) = sp.edit().putInt("theme_mode", value).apply()
 
     var syncEnabled: Boolean
         get() = sp.getBoolean("sync_enabled", false)

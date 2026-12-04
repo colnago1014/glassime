@@ -28,13 +28,27 @@ class SettingsActivity : Activity() {
     private lateinit var prefs: Prefs
     private var syncStatusView: TextView? = null
 
+    private var colorBg = 0
+    private var colorTitle = 0
+    private var colorSub = 0
+    private var colorAccent = 0
+    private var colorCard = 0
+
     private fun dp(value: Float) = (value * resources.displayMetrics.density).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
 
-        val scrollView = ScrollView(this).apply { setBackgroundColor(0xFFF6F7FA.toInt()) }
+        val dark = Theme.isDark(this, prefs)
+        setTheme(if (dark) R.style.AppTheme_Settings_Dark else R.style.AppTheme_Settings)
+        colorBg = if (dark) 0xFF17181C.toInt() else 0xFFF6F7FA.toInt()
+        colorTitle = if (dark) 0xFFF2F3F5.toInt() else 0xFF15171C.toInt()
+        colorSub = if (dark) 0xFF9AA0A8.toInt() else 0xFF6B7178.toInt()
+        colorAccent = if (dark) 0xFF7FB2E5.toInt() else 0xFF2B6CB0.toInt()
+        colorCard = if (dark) 0xFF22242A.toInt() else 0xFFFFFFFF.toInt()
+
+        val scrollView = ScrollView(this).apply { setBackgroundColor(colorBg) }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -44,7 +58,7 @@ class SettingsActivity : Activity() {
         val title = TextView(this).apply {
             setText(R.string.settings_title)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
-            setTextColor(0xFF15171C.toInt())
+            setTextColor(colorTitle)
             typeface = Typeface.DEFAULT_BOLD
         }
         root.addView(title)
@@ -52,7 +66,7 @@ class SettingsActivity : Activity() {
         val subtitle = TextView(this).apply {
             text = "玻璃、震动、音效、剪贴板，都在这里调。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setTextColor(0xFF6B7178.toInt())
+            setTextColor(colorSub)
             setPadding(0, dp(6f), 0, dp(6f))
         }
         root.addView(subtitle)
@@ -74,7 +88,12 @@ class SettingsActivity : Activity() {
             prefs.soundEnabled = checked
         }
 
-        root.addView(section("玻璃"))
+        root.addView(section("外观"))
+        root.addView(button("主题：${Theme.label(prefs.themeMode)}（点一下切换）") {
+            prefs.themeMode = (prefs.themeMode + 1) % 3
+            recreate()
+        })
+
         val blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
         val blurSwitch = addSwitch(
             root,
@@ -84,13 +103,9 @@ class SettingsActivity : Activity() {
         ) { checked -> prefs.blurEnabled = checked }
         blurSwitch.isEnabled = blurSupported
 
-        addSwitch(root, "深色玻璃", "夜里不刺眼", prefs.darkGlass) { checked ->
-            prefs.darkGlass = checked
-        }
-
         val strengthLabel = TextView(this).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setTextColor(0xFF6B7178.toInt())
+            setTextColor(colorSub)
             setPadding(0, dp(16f), 0, dp(4f))
             text = "模糊强度：${prefs.blurStrength}%"
         }
@@ -114,11 +129,15 @@ class SettingsActivity : Activity() {
         }
         root.addView(seekBar)
 
+        root.addView(button("预览磨砂玻璃效果") {
+            startActivity(Intent(this, GlassPreviewActivity::class.java))
+        })
+
         root.addView(section("剪贴板"))
         val clipNote = TextView(this).apply {
             text = "键盘顶部那条就是最近一条剪贴板，点一下直接粘贴，长按翻历史。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setTextColor(0xFF6B7178.toInt())
+            setTextColor(colorSub)
             setLineSpacing(dp(3f).toFloat(), 1f)
         }
         root.addView(clipNote)
@@ -130,20 +149,20 @@ class SettingsActivity : Activity() {
         }
         syncStatusView = TextView(this).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setTextColor(0xFF2B6CB0.toInt())
+            setTextColor(colorAccent)
             setPadding(0, dp(4f), 0, dp(10f))
         }
         root.addView(syncStatusView)
 
-        val note = TextView(this).apply {
+        val syncNote = TextView(this).apply {
             text = "两台设备填同一个配对口令才会互通。剪贴板内容用 AES-GCM 加密，" +
                 "密钥由两端 ECDH 协商、口令只当盐，不走网络。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(0xFF8A9099.toInt())
+            setTextColor(colorSub)
             setLineSpacing(dp(3f).toFloat(), 1f)
             setPadding(0, 0, 0, dp(8f))
         }
-        root.addView(note)
+        root.addView(syncNote)
 
         root.addView(field("设备名", prefs.deviceName) { value ->
             if (value.isNotEmpty()) prefs.deviceName = value
@@ -161,9 +180,9 @@ class SettingsActivity : Activity() {
         }
 
         val version = TextView(this).apply {
-            text = "磨砂键盘 v0.2.0"
+            text = "磨砂键盘 v0.3.0"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(0xFF9AA0A8.toInt())
+            setTextColor(colorSub)
             setPadding(0, dp(32f), 0, 0)
         }
         root.addView(version)
@@ -211,7 +230,7 @@ class SettingsActivity : Activity() {
     private fun section(text: String): TextView = TextView(this).apply {
         setText(text)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-        setTextColor(0xFF2B6CB0.toInt())
+        setTextColor(colorAccent)
         typeface = Typeface.DEFAULT_BOLD
         setPadding(0, dp(22f), 0, dp(10f))
     }
@@ -236,13 +255,13 @@ class SettingsActivity : Activity() {
         val caption = TextView(this).apply {
             text = label
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setTextColor(0xFF6B7178.toInt())
+            setTextColor(colorSub)
         }
         val input = EditText(this).apply {
             setText(initial)
             setSingleLine(true)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setTextColor(0xFF1B1D24.toInt())
+            setTextColor(colorTitle)
             setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
             setOnFocusChangeListener { _, hasFocus ->
                 if (!hasFocus) onCommit(text.toString().trim())
@@ -268,7 +287,7 @@ class SettingsActivity : Activity() {
         val toggle = Switch(this).apply {
             text = title
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setTextColor(0xFF1B1D24.toInt())
+            setTextColor(colorTitle)
             isChecked = checked
             setPadding(dp(2f), 0, dp(2f), 0)
             setOnCheckedChangeListener { _: CompoundButton, value: Boolean -> onChange(value) }
@@ -277,7 +296,7 @@ class SettingsActivity : Activity() {
         val hint = TextView(this).apply {
             text = subtitle
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(0xFF8A9099.toInt())
+            setTextColor(colorSub)
             setPadding(dp(14f), 0, 0, 0)
         }
 

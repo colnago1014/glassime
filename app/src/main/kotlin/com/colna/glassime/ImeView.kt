@@ -76,7 +76,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
     }
 
     fun onShow() {
-        dark = service.prefs.darkGlass
+        dark = Theme.isDark(service, service.prefs)
         edgePaint.strokeWidth = dp(1f)
         surface.setDark(dark)
         applyColors()
@@ -87,6 +87,18 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
     fun onHide() {
         service.clips.removeListener(clipListener)
         panel.hide()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // 系统切深浅色时键盘跟着换
+        val nowDark = Theme.isDark(service, service.prefs)
+        if (nowDark != dark) {
+            dark = nowDark
+            surface.setDark(dark)
+            applyColors()
+            invalidate()
+        }
     }
 
     private fun applyColors() {
@@ -125,7 +137,10 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
-        val height = dp(CLIP_BAR_HEIGHT_DP + KEYBOARD_HEIGHT_DP).toInt()
+        // 键盘高度跟着屏幕走：手机大概 35%，平板上不至于矮成一条
+        val screenDp = resources.displayMetrics.heightPixels / density
+        val keyboardDp = (screenDp * 0.34f).coerceIn(250f, 430f)
+        val height = dp(CLIP_BAR_HEIGHT_DP + keyboardDp).toInt()
         setMeasuredDimension(width, height)
 
         val exactlyW = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY)
@@ -173,9 +188,9 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         bgPath.addRoundRect(bgRect, floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f), Path.Direction.CW)
 
         bgPaint.shader = if (dark) {
-            LinearGradient(0f, 0f, 0f, h.toFloat(), 0xF216181D.toInt(), 0xE616181D.toInt(), Shader.TileMode.CLAMP)
+            LinearGradient(0f, 0f, 0f, h.toFloat(), 0xEE16181D.toInt(), 0xDD16181D.toInt(), Shader.TileMode.CLAMP)
         } else {
-            LinearGradient(0f, 0f, 0f, h.toFloat(), 0xF2FFFFFF.toInt(), 0xDDF5F7FA.toInt(), Shader.TileMode.CLAMP)
+            LinearGradient(0f, 0f, 0f, h.toFloat(), 0xC4EAEEF3.toInt(), 0xB4E2E7EE.toInt(), Shader.TileMode.CLAMP)
         }
         canvas.drawPath(bgPath, bgPaint)
 
@@ -196,6 +211,5 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
 
     companion object {
         private const val CLIP_BAR_HEIGHT_DP = 44f
-        private const val KEYBOARD_HEIGHT_DP = 4 * 56f + 12f
     }
 }

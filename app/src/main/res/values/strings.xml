@@ -8,4 +8,5 @@
     <string name="clipboard_title">剪贴板历史</string>
     <string name="clipboard_clear">清空</string>
     <string name="clipboard_close">关闭</string>
+    <string name="preview_title">玻璃预览</string>
 </resources>

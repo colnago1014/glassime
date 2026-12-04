@@ -2,8 +2,10 @@ package com.colna.glassime
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
@@ -123,19 +125,6 @@ class KeySurface(context: Context) : View(context) {
         }
     }
 
-    private fun keyFillColor(key: Key, isPressed: Boolean): Int {
-        if (isPressed) return if (dark) 0x33FFFFFF else 0x33000000
-        return when (key.type) {
-            Key.T_ENTER -> if (dark) 0xCC7FB2E5.toInt() else 0xFF2B6CB0.toInt()
-            Key.T_SHIFT ->
-                if (shiftState != 0) (if (dark) 0xCC7FB2E5.toInt() else 0xFF2B6CB0.toInt())
-                else (if (dark) 0x1FFFFFFF else 0x8CFFFFFF.toInt())
-            Key.T_BACKSPACE, Key.T_MODE, Key.T_SETTINGS, Key.T_CLIPBOARD, Key.T_HIDE ->
-                if (dark) 0x1FFFFFFF else 0x59FFFFFF.toInt()
-            else -> if (dark) 0x14FFFFFF else 0x8CFFFFFF.toInt()
-        }
-    }
-
     private fun keyTextColor(key: Key): Int {
         if (key.type == Key.T_ENTER || (key.type == Key.T_SHIFT && shiftState != 0)) {
             return 0xFFFFFFFF.toInt()
@@ -143,15 +132,61 @@ class KeySurface(context: Context) : View(context) {
         return if (dark) 0xFFF2F3F5.toInt() else 0xFF1B1D24.toInt()
     }
 
+    private fun isModifierKey(key: Key): Boolean = when (key.type) {
+        Key.T_SHIFT, Key.T_BACKSPACE, Key.T_MODE, Key.T_SETTINGS, Key.T_CLIPBOARD, Key.T_HIDE -> true
+        else -> false
+    }
+
     private fun drawKey(canvas: Canvas, index: Int, key: Key, r: RectF) {
         val radius = dp(9f)
-        keyPaint.color = keyFillColor(key, index == pressed)
-        canvas.drawRoundRect(r, radius, radius, keyPaint)
+        val pressedNow = index == pressed
 
-        if (key.type != Key.T_ENTER && key.type != Key.T_SHIFT) {
-            strokePaint.color = if (dark) 0x1AFFFFFF else 0x40FFFFFF
-            canvas.drawRoundRect(r, radius, radius, strokePaint)
+        // 底部一条淡淡的投影，按键才有一点厚度
+        val shadow = RectF(r)
+        shadow.offset(0f, dp(1.5f))
+        keyPaint.shader = null
+        keyPaint.color = if (dark) 0x33000000 else 0x1A000000
+        canvas.drawRoundRect(shadow, radius, radius, keyPaint)
+
+        val accentActive = key.type == Key.T_ENTER || (key.type == Key.T_SHIFT && shiftState != 0)
+        if (accentActive) {
+            keyPaint.shader = LinearGradient(
+                r.left, r.top, r.left, r.bottom,
+                if (pressedNow) 0xFF2B6CB0.toInt() else 0xFF4A8FE0.toInt(),
+                0xFF2B6CB0.toInt(),
+                Shader.TileMode.CLAMP,
+            )
+        } else {
+            val top: Int
+            val bottom: Int
+            if (pressedNow) {
+                top = if (dark) 0x66FFFFFF else 0x59FFFFFF
+                bottom = top
+            } else if (isModifierKey(key)) {
+                if (dark) {
+                    top = 0x2EFFFFFF
+                    bottom = 0x0FFFFFFF
+                } else {
+                    top = 0xB8FFFFFF.toInt()
+                    bottom = 0x6BFFFFFF
+                }
+            } else {
+                if (dark) {
+                    top = 0x3DFFFFFF
+                    bottom = 0x14FFFFFF
+                } else {
+                    top = 0xF0FFFFFF.toInt()
+                    bottom = 0xA6FFFFFF.toInt()
+                }
+            }
+            keyPaint.shader = LinearGradient(r.left, r.top, r.left, r.bottom, top, bottom, Shader.TileMode.CLAMP)
         }
+        canvas.drawRoundRect(r, radius, radius, keyPaint)
+        keyPaint.shader = null
+
+        // 玻璃边缘：上面一道亮边，下面一道暗边
+        strokePaint.color = if (dark) 0x55FFFFFF else 0xCCFFFFFF.toInt()
+        canvas.drawRoundRect(r, radius, radius, strokePaint)
 
         var label = key.label
         labelPaint.color = keyTextColor(key)

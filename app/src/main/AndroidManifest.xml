@@ -48,5 +48,11 @@
             android:name=".SyncService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <activity
+            android:name=".GlassPreviewActivity"
+            android:exported="true"
+            android:label="@string/preview_title"
+            android:theme="@style/AppTheme.GlassPreview" />
     </application>
 </manifest>
