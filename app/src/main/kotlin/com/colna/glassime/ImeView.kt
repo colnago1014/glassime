@@ -30,6 +30,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
     private val candidateRow: android.widget.LinearLayout
 
     private val composing = StringBuilder()
+    private val englishWord = StringBuilder()
     private var candidates: List<String> = emptyList()
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -56,7 +57,8 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         surface = KeySurface(service).apply {
             listener = object : KeySurface.Listener {
                 override fun onText(text: String) {
-                    if (service.prefs.chineseMode && text.isNotEmpty()) {
+                    if (text.isEmpty()) return
+                    if (service.prefs.chineseMode) {
                         if (text == " ") {
                             commitComposition()
                             return
@@ -68,13 +70,32 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
                         }
                         // 标点之类：先把拼音串上屏，再输入标点
                         if (composing.isNotEmpty()) commitComposition()
+                        service.commitText(text)
+                        return
                     }
+
+                    // 英文：字母直接上屏，同时记下当前单词做补全
+                    if (text.length == 1 && text[0].isLetter()) {
+                        englishWord.append(text.lowercase())
+                        service.commitText(text)
+                        refreshCandidates()
+                        return
+                    }
+                    englishWord.clear()
                     service.commitText(text)
+                    refreshCandidates()
                 }
 
                 override fun onBackspace() {
-                    if (composing.isNotEmpty()) {
-                        composing.deleteCharAt(composing.length - 1)
+                    if (service.prefs.chineseMode) {
+                        if (composing.isNotEmpty()) {
+                            composing.deleteCharAt(composing.length - 1)
+                            refreshCandidates()
+                            return
+                        }
+                    } else if (englishWord.isNotEmpty()) {
+                        englishWord.deleteCharAt(englishWord.length - 1)
+                        service.backspace()
                         refreshCandidates()
                         return
                     }
@@ -83,6 +104,8 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
 
                 override fun onEnter() {
                     if (composing.isNotEmpty()) commitComposition()
+                    englishWord.clear()
+                    refreshCandidates()
                     service.enter()
                 }
                 override fun onHide() = service.requestHideSelf(0)
@@ -167,6 +190,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         service.clips.addListener(clipListener)
         refreshClipPill()
         composing.clear()
+        englishWord.clear()
         updateLangButton()
         refreshCandidates()
         PinyinEngine.warmUp(service)
@@ -262,7 +286,9 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
     }
 
     private fun refreshCandidates() {
-        val active = composing.isNotEmpty()
+        val chineseActive = service.prefs.chineseMode && composing.isNotEmpty()
+        val englishActive = !service.prefs.chineseMode && englishWord.length >= 2
+        val active = chineseActive || englishActive
         clipPill.visibility = if (active) INVISIBLE else VISIBLE
         candidateScroll.visibility = if (active) VISIBLE else GONE
         candidateRow.removeAllViews()
@@ -270,17 +296,49 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
             candidates = emptyList()
             return
         }
-        candidates = PinyinEngine.candidates(service, composing.toString()).distinct()
-        if (candidates.isEmpty()) {
-            candidateRow.addView(candidateChip(composing.toString(), primary = false))
+
+        candidates = if (chineseActive) {
+            val exact = PinyinEngine.candidates(service, composing.toString()).distinct()
+            // 精确匹配没有就退化成前缀联想：打个 nih 也能出「你好」
+            if (exact.isNotEmpty()) exact else PinyinEngine.prefixCandidates(service, composing.toString())
         } else {
-            candidates.take(9).forEachIndexed { index, word ->
-                candidateRow.addView(candidateChip(word, primary = index == 0))
+            EnglishEngine.suggest(service, englishWord.toString())
+        }
+
+        if (candidates.isEmpty()) {
+            if (chineseActive) {
+                candidateRow.addView(candidateChip(composing.toString(), primary = false) { commitComposition() })
             }
+            return
+        }
+        candidates.take(9).forEachIndexed { index, word ->
+            val primary = index == 0
+            candidateRow.addView(candidateChip(word, primary) {
+                if (chineseActive) {
+                    service.commitText(word)
+                    composing.clear()
+                    refreshCandidates()
+                } else {
+                    applyEnglishSuggestion(word)
+                }
+                service.feedback(this, Haptics.LIGHT)
+            })
         }
     }
 
-    private fun candidateChip(text: String, primary: Boolean): TextView = TextView(service).apply {
+    /** 用补全的词替换掉刚打的半截单词。 */
+    private fun applyEnglishSuggestion(word: String) {
+        val typed = englishWord.toString()
+        if (typed.isEmpty()) return
+        if (service.textBeforeCursor(typed.length) == typed) {
+            service.deleteBefore(typed.length)
+        }
+        service.commitText("$word ")
+        englishWord.clear()
+        refreshCandidates()
+    }
+
+    private fun candidateChip(text: String, primary: Boolean, onClick: () -> Unit): TextView = TextView(service).apply {
         setText(text)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
         setPadding(dp(14f).toInt(), 0, dp(14f).toInt(), 0)
@@ -295,12 +353,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
             android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
             android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
         )
-        setOnClickListener {
-            service.commitText(text)
-            composing.clear()
-            refreshCandidates()
-            service.feedback(this@ImeView, Haptics.LIGHT)
-        }
+        setOnClickListener { onClick() }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {

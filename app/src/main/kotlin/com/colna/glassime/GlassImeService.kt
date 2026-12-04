@@ -120,6 +120,18 @@ class GlassImeService : InputMethodService() {
         feedback(imeView, Haptics.LIGHT)
     }
 
+    /** 光标前最多 max 个字符，用于确认英文补全要不要替换。 */
+    fun textBeforeCursor(max: Int): String {
+        val connection = currentInputConnection ?: return ""
+        val surrounding = connection.getSurroundingText(max, 0, 0)?.text?.toString() ?: return ""
+        return if (surrounding.length > max) surrounding.substring(surrounding.length - max) else surrounding
+    }
+
+    fun deleteBefore(count: Int) {
+        if (count <= 0) return
+        currentInputConnection?.deleteSurroundingText(count, 0)
+    }
+
     /** 空格滑动时移动光标：优先用 ExtractedText 拿位置，拿不到就发方向键。 */
     fun moveCursor(steps: Int) {
         if (steps == 0) return

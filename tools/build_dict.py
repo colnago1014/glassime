@@ -41,6 +41,24 @@ def normalize(pinyin: str) -> str:
     return "".join(out).lower()
 
 
+def load_jieba():
+    """jieba 的简体词频表，作为主排序依据。"""
+    weights = {}
+    path = os.path.join(DICT, "jieba_dict.txt")
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            parts = line.split(" ")
+            if len(parts) < 2:
+                continue
+            try:
+                w = int(parts[1])
+            except ValueError:
+                continue
+            if weights.get(parts[0], -1) < w:
+                weights[parts[0]] = w
+    return weights
+
+
 def load_essay():
     weights = {}
     path = os.path.join(DICT, "essay.txt")
@@ -149,13 +167,14 @@ def load_rime_dict(essay, ts):
     return table
 
 
-def add_essay_phrases(table, essay, char_pinyin, ts):
+def add_essay_phrases(table, essay, char_pinyin, ts, weights):
     """用单字读音给常用词注音，补上词典里缺的短语。"""
     added = 0
     for word, weight in essay.items():
         if len(word) < 2 or len(word) > 6 or weight <= 0:
             continue
         word = to_simplified(word, ts)
+        weight = weights.get(word, weight)
         parts = []
         ok = True
         for ch in word:
@@ -178,10 +197,15 @@ def add_essay_phrases(table, essay, char_pinyin, ts):
 
 def main():
     essay = load_essay()
+    jieba = load_jieba()
+    # jieba 词频当主排序（量大、简体、覆盖常用词），essay 只做同分时的微调
+    weights = {w: jieba[w] * 1000 for w in jieba}
+    for w, v in essay.items():
+        weights[w] = weights.get(w, 0) + v
     char_pinyin = load_char_pinyin()
     ts = load_ts_chars()
-    table = load_rime_dict(essay, ts)
-    added = add_essay_phrases(table, essay, char_pinyin, ts)
+    table = load_rime_dict(weights, ts)
+    added = add_essay_phrases(table, essay, char_pinyin, ts, weights)
 
     rows = []
     for key, words in table.items():
