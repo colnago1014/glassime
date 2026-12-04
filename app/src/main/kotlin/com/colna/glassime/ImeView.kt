@@ -47,7 +47,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
                 override fun onHide() = service.requestHideSelf(0)
                 override fun onClipboard() = panel.toggle(service.clips.items())
                 override fun onSettings() = service.openSettings()
-                override fun onFeedback(strength: Int) = service.feedback(strength)
+                override fun onFeedback(strength: Int) = service.feedback(this@ImeView, strength)
             }
         }
 

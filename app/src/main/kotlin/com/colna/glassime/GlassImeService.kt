@@ -77,8 +77,8 @@ class GlassImeService : InputMethodService() {
         }
     }
 
-    fun feedback(strength: Int) {
-        haptics.tick(strength)
+    fun feedback(view: View?, strength: Int) {
+        haptics.tick(view, strength)
         sound.play(0.94f + random.nextFloat() * 0.12f)
     }
 
@@ -117,7 +117,7 @@ class GlassImeService : InputMethodService() {
     fun pasteLatestClip() {
         val latest = clips.latest() ?: return
         commitText(latest)
-        feedback(Haptics.LIGHT)
+        feedback(imeView, Haptics.LIGHT)
     }
 
     fun openSettings() {

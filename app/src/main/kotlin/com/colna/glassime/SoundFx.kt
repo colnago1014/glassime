@@ -4,39 +4,63 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.SoundPool
+import android.util.Log
 
-/** 按键音。SoundPool 预加载，每次播放轻微变调，避免机械重复感。 */
+/**
+ * 按键音。两个 SoundPool：
+ * - 首选系统触感音通道（标准做法）
+ * - 如果系统铃声被静音了，就退回媒体音量通道，免得用户觉得键盘没声音
+ */
 class SoundFx(context: Context) {
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
-    private val pool: SoundPool = SoundPool.Builder()
-        .setMaxStreams(6)
-        .setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
-        )
+    private val sonificationUsage = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
         .build()
 
-    private val soundId: Int
-    private var loaded = false
+    private val mediaUsage = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
+
+    private val soundPool: SoundPool = SoundPool.Builder()
+        .setMaxStreams(6)
+        .setAudioAttributes(sonificationUsage)
+        .build()
+
+    private val fallbackPool: SoundPool = SoundPool.Builder()
+        .setMaxStreams(6)
+        .setAudioAttributes(mediaUsage)
+        .build()
+
+    @Volatile
+    private var primaryId = 0
+
+    @Volatile
+    private var fallbackId = 0
 
     var enabled = true
 
     init {
-        pool.setOnLoadCompleteListener { _, _, status -> loaded = status == 0 }
-        soundId = pool.load(context.applicationContext, R.raw.key_click, 1)
+        primaryId = soundPool.load(context.applicationContext, R.raw.key_click, 1)
+        fallbackId = fallbackPool.load(context.applicationContext, R.raw.key_click, 1)
+        soundPool.setOnLoadCompleteListener { _, _, status ->
+            Log.d("GlassIME", "sound pool loaded=$status")
+        }
     }
 
     fun play(rate: Float) {
-        if (!enabled || !loaded) return
-        if (audioManager?.getStreamVolume(AudioManager.STREAM_SYSTEM) == 0) {
-            return // 系统触感音效关掉时别出声
-        }
+        if (!enabled) return
+        val systemVolume = audioManager?.getStreamVolume(AudioManager.STREAM_SYSTEM) ?: 1
+        val pitch = rate.coerceIn(0.7f, 1.3f)
         try {
-            pool.play(soundId, 0.55f, 0.55f, 1, 0, rate.coerceIn(0.7f, 1.3f))
+            if (systemVolume > 0 && primaryId != 0) {
+                soundPool.play(primaryId, 0.55f, 0.55f, 1, 0, pitch)
+            } else if (fallbackId != 0) {
+                fallbackPool.play(fallbackId, 0.45f, 0.45f, 1, 0, pitch)
+            }
         } catch (_: Throwable) {
             // 音频服务偶尔会抽风，忽略
         }
