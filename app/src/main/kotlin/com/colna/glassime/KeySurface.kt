@@ -56,6 +56,7 @@ class KeySurface(context: Context) : View(context) {
     private var repeatActive = false
     private var lastShiftTap = 0L
     private var dark = false
+    private var glass = true
 
     private val repeater = object : Runnable {
         override fun run() {
@@ -76,6 +77,12 @@ class KeySurface(context: Context) : View(context) {
 
     fun setDark(dark: Boolean) {
         this.dark = dark
+        invalidate()
+    }
+
+    /** false = 系统不支持窗口模糊（Android 12 以下），按键退化成纯色，别让人看花眼。 */
+    fun setGlass(glass: Boolean) {
+        this.glass = glass
         invalidate()
     }
 
@@ -156,6 +163,14 @@ class KeySurface(context: Context) : View(context) {
                 0xFF2B6CB0.toInt(),
                 Shader.TileMode.CLAMP,
             )
+        } else if (!glass) {
+            // 没有模糊可用时用实色，避免半透明叠在花花绿绿的背景上糊成一团
+            keyPaint.shader = null
+            keyPaint.color = when {
+                pressedNow -> if (dark) 0xFF3A3D45.toInt() else 0xFFD3D8DF.toInt()
+                isModifierKey(key) -> if (dark) 0xFF2B2E35.toInt() else 0xFFE1E5EA.toInt()
+                else -> if (dark) 0xFF34373F.toInt() else 0xFFF7F9FB.toInt()
+            }
         } else {
             val top: Int
             val bottom: Int

@@ -57,8 +57,10 @@ class SoundFx(context: Context) {
         val pitch = rate.coerceIn(0.7f, 1.3f)
         try {
             if (systemVolume > 0 && primaryId != 0) {
+                Log.d("GlassIME", "play primary rate=$pitch")
                 soundPool.play(primaryId, 0.55f, 0.55f, 1, 0, pitch)
             } else if (fallbackId != 0) {
+                Log.d("GlassIME", "play fallback rate=$pitch")
                 fallbackPool.play(fallbackId, 0.45f, 0.45f, 1, 0, pitch)
             }
         } catch (_: Throwable) {

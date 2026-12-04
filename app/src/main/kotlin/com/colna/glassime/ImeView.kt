@@ -32,6 +32,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
     private val bgRect = RectF()
 
     private var dark = false
+    private var glassActive = true
 
     private val clipListener: () -> Unit = { refreshClipPill() }
 
@@ -77,8 +78,11 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
 
     fun onShow() {
         dark = Theme.isDark(service, service.prefs)
+        glassActive = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+            service.prefs.blurEnabled
         edgePaint.strokeWidth = dp(1f)
         surface.setDark(dark)
+        surface.setGlass(glassActive)
         applyColors()
         service.clips.addListener(clipListener)
         refreshClipPill()
@@ -187,10 +191,15 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         bgRect.set(0f, 0f, w.toFloat(), h + radius)
         bgPath.addRoundRect(bgRect, floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f), Path.Direction.CW)
 
-        bgPaint.shader = if (dark) {
-            LinearGradient(0f, 0f, 0f, h.toFloat(), 0xEE16181D.toInt(), 0xDD16181D.toInt(), Shader.TileMode.CLAMP)
-        } else {
-            LinearGradient(0f, 0f, 0f, h.toFloat(), 0xC4EAEEF3.toInt(), 0xB4E2E7EE.toInt(), Shader.TileMode.CLAMP)
+        bgPaint.shader = when {
+            !glassActive && dark ->
+                LinearGradient(0f, 0f, 0f, h.toFloat(), 0xFF17191E.toInt(), 0xFF17191E.toInt(), Shader.TileMode.CLAMP)
+            !glassActive ->
+                LinearGradient(0f, 0f, 0f, h.toFloat(), 0xFFF2F5F8.toInt(), 0xFFF2F5F8.toInt(), Shader.TileMode.CLAMP)
+            dark ->
+                LinearGradient(0f, 0f, 0f, h.toFloat(), 0xEE16181D.toInt(), 0xDD16181D.toInt(), Shader.TileMode.CLAMP)
+            else ->
+                LinearGradient(0f, 0f, 0f, h.toFloat(), 0xC4EAEEF3.toInt(), 0xB4E2E7EE.toInt(), Shader.TileMode.CLAMP)
         }
         canvas.drawPath(bgPath, bgPaint)
 
