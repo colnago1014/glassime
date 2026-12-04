@@ -2,3 +2,4 @@ build/
 android-sdk/
 debug.keystore
 *.idsig
+dist/
