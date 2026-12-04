@@ -30,4 +30,28 @@ class Prefs(context: Context) {
     var darkGlass: Boolean
         get() = sp.getBoolean("dark_glass", false)
         set(value) = sp.edit().putBoolean("dark_glass", value).apply()
+
+    var syncEnabled: Boolean
+        get() = sp.getBoolean("sync_enabled", false)
+        set(value) = sp.edit().putBoolean("sync_enabled", value).apply()
+
+    var syncAutoPaste: Boolean
+        get() = sp.getBoolean("sync_autopaste", true)
+        set(value) = sp.edit().putBoolean("sync_autopaste", value).apply()
+
+    /** 两端填一样的口令才能互通；口令不传输，只当会话密钥的 salt。 */
+    var syncPassphrase: String
+        get() {
+            val existing = sp.getString("sync_passphrase", null)
+            if (!existing.isNullOrEmpty()) return existing
+            val fresh = (1..8).map { "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"[java.util.Random().nextInt(32)] }.joinToString("")
+            sp.edit().putString("sync_passphrase", fresh).apply()
+            return fresh
+        }
+        set(value) = sp.edit().putString("sync_passphrase", value).apply()
+
+    var deviceName: String
+        get() = sp.getString("device_name", null)
+            ?: (android.os.Build.MODEL ?: "Android")
+        set(value) = sp.edit().putString("device_name", value).apply()
 }

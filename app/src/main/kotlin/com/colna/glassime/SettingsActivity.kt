@@ -1,17 +1,21 @@
 package com.colna.glassime
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.CompoundButton
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -22,6 +26,7 @@ import android.widget.TextView
 class SettingsActivity : Activity() {
 
     private lateinit var prefs: Prefs
+    private var syncStatusView: TextView? = null
 
     private fun dp(value: Float) = (value * resources.displayMetrics.density).toInt()
 
@@ -111,15 +116,52 @@ class SettingsActivity : Activity() {
 
         root.addView(section("剪贴板"))
         val clipNote = TextView(this).apply {
-            text = "键盘顶部那条就是最近一条剪贴板，点一下直接粘贴，长按翻历史。历史只存在本机，跨设备同步还没接。"
+            text = "键盘顶部那条就是最近一条剪贴板，点一下直接粘贴，长按翻历史。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTextColor(0xFF6B7178.toInt())
             setLineSpacing(dp(3f).toFloat(), 1f)
         }
         root.addView(clipNote)
 
+        root.addView(section("跨设备剪贴板"))
+        addSwitch(root, "开启局域网同步", "同一 WiFi 下自动发现装了磨砂键盘的设备", SyncService.running) { checked ->
+            if (checked) startSyncElseExplain() else stopSync()
+            refreshSyncStatus()
+        }
+        syncStatusView = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(0xFF2B6CB0.toInt())
+            setPadding(0, dp(4f), 0, dp(10f))
+        }
+        root.addView(syncStatusView)
+
+        val note = TextView(this).apply {
+            text = "两台设备填同一个配对口令才会互通。剪贴板内容用 AES-GCM 加密，" +
+                "密钥由两端 ECDH 协商、口令只当盐，不走网络。"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(0xFF8A9099.toInt())
+            setLineSpacing(dp(3f).toFloat(), 1f)
+            setPadding(0, 0, 0, dp(8f))
+        }
+        root.addView(note)
+
+        root.addView(field("设备名", prefs.deviceName) { value ->
+            if (value.isNotEmpty()) prefs.deviceName = value
+        })
+        root.addView(field("配对口令（两端一致）", prefs.syncPassphrase) { value ->
+            if (value.isNotEmpty()) prefs.syncPassphrase = value
+        })
+        root.addView(button("换一个随机口令") {
+            prefs.syncPassphrase = ""
+            recreate()
+        })
+
+        addSwitch(root, "收到后直接写入系统剪贴板", "关掉就只进历史，不覆盖你当前剪贴板", prefs.syncAutoPaste) { checked ->
+            prefs.syncAutoPaste = checked
+        }
+
         val version = TextView(this).apply {
-            text = "磨砂键盘 v0.1.0"
+            text = "磨砂键盘 v0.2.0"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTextColor(0xFF9AA0A8.toInt())
             setPadding(0, dp(32f), 0, 0)
@@ -134,6 +176,36 @@ class SettingsActivity : Activity() {
             ),
         )
         setContentView(scrollView)
+        refreshSyncStatus()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshSyncStatus()
+    }
+
+    private fun refreshSyncStatus() {
+        val view = syncStatusView ?: return
+        view.text = if (SyncService.running) {
+            "${SyncService.statusLine} · 已连 ${SyncService.peerCount} 台"
+        } else {
+            "状态：未开启"
+        }
+    }
+
+    private fun startSyncElseExplain() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
+        }
+        val intent = Intent(this, SyncService::class.java).setAction(SyncService.ACTION_START)
+        startForegroundService(intent)
+    }
+
+    private fun stopSync() {
+        val intent = Intent(this, SyncService::class.java).setAction(SyncService.ACTION_STOP)
+        startService(intent)
     }
 
     private fun section(text: String): TextView = TextView(this).apply {
@@ -154,6 +226,31 @@ class SettingsActivity : Activity() {
             bottomMargin = dp(8f)
         }
         setOnClickListener { onClick() }
+    }
+
+    private fun field(label: String, initial: String, onCommit: (String) -> Unit): View {
+        val wrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(10f), 0, dp(4f))
+        }
+        val caption = TextView(this).apply {
+            text = label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(0xFF6B7178.toInt())
+        }
+        val input = EditText(this).apply {
+            setText(initial)
+            setSingleLine(true)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextColor(0xFF1B1D24.toInt())
+            setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+            setOnFocusChangeListener { _, hasFocus ->
+                if (!hasFocus) onCommit(text.toString().trim())
+            }
+        }
+        wrapper.addView(caption)
+        wrapper.addView(input)
+        return wrapper
     }
 
     private fun addSwitch(
@@ -184,7 +281,10 @@ class SettingsActivity : Activity() {
             setPadding(dp(14f), 0, 0, 0)
         }
 
-        row.addView(toggle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        row.addView(
+            toggle,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
         row.addView(hint)
         root.addView(row)
         return toggle

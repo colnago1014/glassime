@@ -32,7 +32,7 @@ class GlassImeService : InputMethodService() {
         prefs = Prefs(this)
         haptics = Haptics(this)
         sound = SoundFx(this)
-        clips = ClipboardStore(this)
+        clips = ClipboardStore.get(this)
     }
 
     override fun onCreateInputView(): View {

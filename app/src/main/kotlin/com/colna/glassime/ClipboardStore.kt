@@ -8,11 +8,20 @@ import android.os.Looper
 import org.json.JSONArray
 
 /** 本机剪贴板历史。跨设备同步是下一步，这里先把数据层留好接口。 */
-class ClipboardStore(context: Context) {
+class ClipboardStore private constructor(context: Context) {
 
     companion object {
         private const val MAX_ITEMS = 30
         private const val KEY = "items"
+
+        @Volatile
+        private var instance: ClipboardStore? = null
+
+        /** 输入法和同步服务共用一个实例，历史才是同一份。 */
+        fun get(context: Context): ClipboardStore =
+            instance ?: synchronized(this) {
+                instance ?: ClipboardStore(context.applicationContext).also { instance = it }
+            }
     }
 
     private val context: Context = context.applicationContext
