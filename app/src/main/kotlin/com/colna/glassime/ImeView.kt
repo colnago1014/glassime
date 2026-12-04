@@ -372,6 +372,15 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
     override fun generateLayoutParams(p: LayoutParams): LayoutParams = p
 
     override fun dispatchDraw(canvas: Canvas) {
+        // 输入法窗口不一定收得到 onConfigurationChanged，
+        // 每帧顺手对一下主题，系统切深浅色时不会出现「面板黑了、按键还是白的」
+        val nowDark = Theme.isDark(service, service.prefs)
+        if (nowDark != dark) {
+            dark = nowDark
+            surface.setDark(dark)
+            emojiPanel.setDark(dark)
+            applyColors()
+        }
         super.dispatchDraw(canvas)
         drawKeyBubble(canvas)
         drawVariantPopup(canvas)

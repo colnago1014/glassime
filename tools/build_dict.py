@@ -82,7 +82,39 @@ def load_char_pinyin():
     return table
 
 
-def load_rime_dict(essay):
+def load_ts_chars():
+    """繁体 -> 简体单字映射（OpenCC TSCharacters）。luna 词典本身是简体，
+    但 essay 词频表是繁体，不转的话候选里会混进「妳好 / 擬好」。"""
+    path = os.path.join(DICT, "TSCharacters.txt")
+    table = {
+        # OpenCC 没收的几个异体字，手动补上，避免「妳好 / 牠们」这种冒出来
+        "妳": "你",
+        "牠": "它",
+        "祂": "他",
+        "祢": "你",
+        "喫": "吃",
+        "裏": "里",
+        "麽": "么",
+    }
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            parts = line.split("\t")
+            if len(parts) < 2:
+                continue
+            simplified = parts[1].split(" ")[0]
+            if simplified:
+                table[parts[0]] = simplified
+    return table
+
+
+def to_simplified(word, ts):
+    return "".join(ts.get(ch, ch) for ch in word)
+
+
+def load_rime_dict(essay, ts):
     path = os.path.join(DICT, "luna_pinyin.dict.yaml")
     table = {}
     started = False
@@ -101,6 +133,7 @@ def load_rime_dict(essay):
             word, pinyin = parts[0].strip(), parts[1].strip()
             if not word or not pinyin:
                 continue
+            word = to_simplified(word, ts)
             key = normalize(pinyin)
             if not key or len(key) > MAX_ENTRY_LEN or not key.isascii():
                 continue
@@ -116,12 +149,13 @@ def load_rime_dict(essay):
     return table
 
 
-def add_essay_phrases(table, essay, char_pinyin):
+def add_essay_phrases(table, essay, char_pinyin, ts):
     """用单字读音给常用词注音，补上词典里缺的短语。"""
     added = 0
     for word, weight in essay.items():
         if len(word) < 2 or len(word) > 6 or weight <= 0:
             continue
+        word = to_simplified(word, ts)
         parts = []
         ok = True
         for ch in word:
@@ -145,8 +179,9 @@ def add_essay_phrases(table, essay, char_pinyin):
 def main():
     essay = load_essay()
     char_pinyin = load_char_pinyin()
-    table = load_rime_dict(essay)
-    added = add_essay_phrases(table, essay, char_pinyin)
+    ts = load_ts_chars()
+    table = load_rime_dict(essay, ts)
+    added = add_essay_phrases(table, essay, char_pinyin, ts)
 
     rows = []
     for key, words in table.items():
@@ -169,9 +204,17 @@ def main():
         f.write("\n".join(lines))
     size = os.path.getsize(OUT)
     print(f"luna={len(table)} added={added} lines={len(lines)} size={size/1024:.0f}KB")
-    for probe in ("nihao", "zhongguo", "women", "xiexie", "shurufa"):
-        hit = next((l for l in lines if l.startswith(probe + "\t")), None)
-        print(probe, "->", "OK" if hit else "MISSING")
+
+    # 简单校验：抽查几个常见词，顺便看看还剩多少繁体字
+    probes = ("nihao", "women", "tamen", "shijie", "xiexie", "zhongguo")
+    index = {}
+    for l in lines:
+        k, v = l.split("\t", 1)
+        index[k] = v.split(" ")
+    trad = set(ts.keys())
+    for p in probes:
+        words = index.get(p, [])
+        print(p, "->", " ".join(words[:5]), "| 含繁体:", any(ch in trad for w in words for ch in w))
 
 
 if __name__ == "__main__":

@@ -337,7 +337,6 @@ class KeySurface(context: Context) : View(context) {
                 keyPaint.color = alpha
             }
         }
-        keyPaint.alpha = 255
         canvas.drawRoundRect(rect, drawRadius, drawRadius, keyPaint)
         keyPaint.shader = null
 
