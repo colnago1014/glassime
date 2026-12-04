@@ -1,0 +1,132 @@
+package com.colna.glassime
+
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.inputmethodservice.InputMethodService
+import android.os.Build
+import android.text.InputType
+import android.util.TypedValue
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import java.util.Random
+
+/** 输入法本体：窗口、输入逻辑、音效震动、剪贴板都在这里串起来。 */
+class GlassImeService : InputMethodService() {
+
+    private val random = Random()
+
+    lateinit var prefs: Prefs
+        private set
+    lateinit var clips: ClipboardStore
+        private set
+
+    private lateinit var haptics: Haptics
+    private lateinit var sound: SoundFx
+    private var imeView: ImeView? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = Prefs(this)
+        haptics = Haptics(this)
+        sound = SoundFx(this)
+        clips = ClipboardStore(this)
+    }
+
+    override fun onCreateInputView(): View {
+        val view = ImeView(this)
+        imeView = view
+        return view
+    }
+
+    override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        applyGlass()
+        haptics.enabled = prefs.hapticsEnabled
+        sound.enabled = prefs.soundEnabled
+        imeView?.onShow()
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        super.onFinishInputView(finishingInput)
+        imeView?.onHide()
+    }
+
+    private fun applyGlass() {
+        val window = window?.window ?: return
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        val params = window.attributes
+        params.dimAmount = 0f
+        window.attributes = params
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && prefs.blurEnabled) {
+            try {
+                @Suppress("DEPRECATION")
+                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                val radius = TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_DIP,
+                    prefs.blurStrength * 1.2f,
+                    resources.displayMetrics,
+                ).toInt()
+                window.setBackgroundBlurRadius(radius)
+            } catch (_: Throwable) {
+                // 有些 ROM 不开放窗口模糊，退化成半透明玻璃
+            }
+        }
+    }
+
+    fun feedback(strength: Int) {
+        haptics.tick(strength)
+        sound.play(0.94f + random.nextFloat() * 0.12f)
+    }
+
+    fun commitText(text: String?) {
+        text ?: return
+        currentInputConnection?.commitText(text, 1)
+    }
+
+    fun backspace() {
+        val connection = currentInputConnection ?: return
+        val selected = connection.getSelectedText(0)
+        if (selected != null && selected.isNotEmpty()) {
+            connection.commitText("", 1)
+            return
+        }
+        connection.deleteSurroundingText(1, 0)
+    }
+
+    fun enter() {
+        val connection = currentInputConnection ?: return
+        val info = currentInputEditorInfo
+        val multiline = info != null && (info.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+        val action = info?.let { it.imeOptions and EditorInfo.IME_MASK_ACTION } ?: EditorInfo.IME_ACTION_NONE
+        val noEnterAction = info != null && (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
+
+        if (!multiline && !noEnterAction &&
+            action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED
+        ) {
+            connection.performEditorAction(action)
+            return
+        }
+        connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+        connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+    }
+
+    fun pasteLatestClip() {
+        val latest = clips.latest() ?: return
+        commitText(latest)
+        feedback(Haptics.LIGHT)
+    }
+
+    fun openSettings() {
+        try {
+            val intent = Intent(this, SettingsActivity::class.java)
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+        } catch (_: Throwable) {
+            // 后台启动被系统拦了就安静失败
+        }
+    }
+}

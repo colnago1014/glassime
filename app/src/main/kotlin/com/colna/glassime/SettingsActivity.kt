@@ -1,0 +1,192 @@
+package com.colna.glassime
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Typeface
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.CompoundButton
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Switch
+import android.widget.TextView
+
+/** 设置页，全代码搭 UI，省得引 AppCompat。 */
+class SettingsActivity : Activity() {
+
+    private lateinit var prefs: Prefs
+
+    private fun dp(value: Float) = (value * resources.displayMetrics.density).toInt()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = Prefs(this)
+
+        val scrollView = ScrollView(this).apply { setBackgroundColor(0xFFF6F7FA.toInt()) }
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f), dp(28f), dp(20f), dp(40f))
+        }
+
+        val title = TextView(this).apply {
+            setText(R.string.settings_title)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+            setTextColor(0xFF15171C.toInt())
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        root.addView(title)
+
+        val subtitle = TextView(this).apply {
+            text = "玻璃、震动、音效、剪贴板，都在这里调。"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(0xFF6B7178.toInt())
+            setPadding(0, dp(6f), 0, dp(6f))
+        }
+        root.addView(subtitle)
+
+        root.addView(section("怎么开起来"))
+        root.addView(button("在系统设置里启用磨砂键盘") {
+            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        })
+        root.addView(button("切换到现在用的输入法") {
+            val manager = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+            manager?.showInputMethodPicker()
+        })
+
+        root.addView(section("手感"))
+        addSwitch(root, "按键震动", "每按一下给一点反馈", prefs.hapticsEnabled) { checked ->
+            prefs.hapticsEnabled = checked
+        }
+        addSwitch(root, "按键音效", "跟着系统触感音效走，系统静音就不响", prefs.soundEnabled) { checked ->
+            prefs.soundEnabled = checked
+        }
+
+        root.addView(section("玻璃"))
+        val blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val blurSwitch = addSwitch(
+            root,
+            "窗口磨砂",
+            if (blurSupported) "Android 12 以上才会真的模糊背后的内容" else "你的系统版本不支持，只能用半透明",
+            blurSupported && prefs.blurEnabled,
+        ) { checked -> prefs.blurEnabled = checked }
+        blurSwitch.isEnabled = blurSupported
+
+        addSwitch(root, "深色玻璃", "夜里不刺眼", prefs.darkGlass) { checked ->
+            prefs.darkGlass = checked
+        }
+
+        val strengthLabel = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(0xFF6B7178.toInt())
+            setPadding(0, dp(16f), 0, dp(4f))
+            text = "模糊强度：${prefs.blurStrength}%"
+        }
+        root.addView(strengthLabel)
+
+        val seekBar = SeekBar(this).apply {
+            max = 100
+            progress = prefs.blurStrength
+            isEnabled = blurSupported
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                    strengthLabel.text = "模糊强度：$progress%"
+                }
+
+                override fun onStartTrackingTouch(bar: SeekBar) = Unit
+
+                override fun onStopTrackingTouch(bar: SeekBar) {
+                    prefs.blurStrength = bar.progress
+                }
+            })
+        }
+        root.addView(seekBar)
+
+        root.addView(section("剪贴板"))
+        val clipNote = TextView(this).apply {
+            text = "键盘顶部那条就是最近一条剪贴板，点一下直接粘贴，长按翻历史。历史只存在本机，跨设备同步还没接。"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(0xFF6B7178.toInt())
+            setLineSpacing(dp(3f).toFloat(), 1f)
+        }
+        root.addView(clipNote)
+
+        val version = TextView(this).apply {
+            text = "磨砂键盘 v0.1.0"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(0xFF9AA0A8.toInt())
+            setPadding(0, dp(32f), 0, 0)
+        }
+        root.addView(version)
+
+        scrollView.addView(
+            root,
+            android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        setContentView(scrollView)
+    }
+
+    private fun section(text: String): TextView = TextView(this).apply {
+        setText(text)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        setTextColor(0xFF2B6CB0.toInt())
+        typeface = Typeface.DEFAULT_BOLD
+        setPadding(0, dp(22f), 0, dp(10f))
+    }
+
+    private fun button(text: String, onClick: () -> Unit): Button = Button(this).apply {
+        setText(text)
+        isAllCaps = false
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        gravity = Gravity.CENTER_VERTICAL or Gravity.START
+        setPadding(dp(16f), 0, dp(16f), 0)
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50f)).apply {
+            bottomMargin = dp(8f)
+        }
+        setOnClickListener { onClick() }
+    }
+
+    private fun addSwitch(
+        root: LinearLayout,
+        title: String,
+        subtitle: String,
+        checked: Boolean,
+        onChange: (Boolean) -> Unit,
+    ): Switch {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(10f), 0, dp(10f))
+        }
+
+        val toggle = Switch(this).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextColor(0xFF1B1D24.toInt())
+            isChecked = checked
+            setPadding(dp(2f), 0, dp(2f), 0)
+            setOnCheckedChangeListener { _: CompoundButton, value: Boolean -> onChange(value) }
+        }
+
+        val hint = TextView(this).apply {
+            text = subtitle
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(0xFF8A9099.toInt())
+            setPadding(dp(14f), 0, 0, 0)
+        }
+
+        row.addView(toggle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        row.addView(hint)
+        root.addView(row)
+        return toggle
+    }
+}

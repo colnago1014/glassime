@@ -1,0 +1,28 @@
+package com.colna.glassime
+
+/** 一个键的定义。weight 决定它在同一行里占多宽。 */
+class Key(
+    @JvmField val type: Int,
+    @JvmField val label: String,
+    @JvmField val value: String?,
+    @JvmField val weight: Float,
+) {
+    companion object {
+        const val T_CHAR = 0
+        const val T_SHIFT = 1
+        const val T_BACKSPACE = 2
+        const val T_ENTER = 3
+        const val T_SPACE = 4
+        const val T_MODE = 5
+        const val T_CLIPBOARD = 6
+        const val T_SETTINGS = 7
+        const val T_HIDE = 8
+
+        @JvmStatic
+        fun ch(value: String, weight: Float = 1f) = Key(T_CHAR, value, value, weight)
+
+        @JvmStatic
+        fun special(type: Int, label: String, weight: Float = 1.5f) =
+            Key(type, label, null, weight)
+    }
+}
