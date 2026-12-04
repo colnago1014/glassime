@@ -74,6 +74,7 @@ Write-Host "[3/7] aapt2 link (shell apk + R.java)"
 $baseApk = Join-Path $BuildDir "base.apk"
 Invoke-Checked "aapt2 link" {
     & $aapt2 link -o $baseApk -I $androidJar --manifest $manifest --java $GenDir `
+        -A (Join-Path $SrcDir "assets") `
         --min-sdk-version 26 --target-sdk-version 34 @flatFiles
 }
 

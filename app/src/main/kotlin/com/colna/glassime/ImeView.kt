@@ -25,6 +25,12 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
     private val gear: TextView
     private val panel: ClipboardPanel
     private val emojiPanel: EmojiPanel
+    private val langButton: TextView
+    private val candidateScroll: android.widget.HorizontalScrollView
+    private val candidateRow: android.widget.LinearLayout
+
+    private val composing = StringBuilder()
+    private var candidates: List<String> = emptyList()
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -49,9 +55,36 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
 
         surface = KeySurface(service).apply {
             listener = object : KeySurface.Listener {
-                override fun onText(text: String) = service.commitText(text)
-                override fun onBackspace() = service.backspace()
-                override fun onEnter() = service.enter()
+                override fun onText(text: String) {
+                    if (service.prefs.chineseMode && text.isNotEmpty()) {
+                        if (text == " ") {
+                            commitComposition()
+                            return
+                        }
+                        if (text.length == 1 && text[0].isLetter()) {
+                            composing.append(text.lowercase())
+                            refreshCandidates()
+                            return
+                        }
+                        // 标点之类：先把拼音串上屏，再输入标点
+                        if (composing.isNotEmpty()) commitComposition()
+                    }
+                    service.commitText(text)
+                }
+
+                override fun onBackspace() {
+                    if (composing.isNotEmpty()) {
+                        composing.deleteCharAt(composing.length - 1)
+                        refreshCandidates()
+                        return
+                    }
+                    service.backspace()
+                }
+
+                override fun onEnter() {
+                    if (composing.isNotEmpty()) commitComposition()
+                    service.enter()
+                }
                 override fun onHide() = service.requestHideSelf(0)
                 override fun onClipboard() {
                     emojiPanel.hide()
@@ -85,6 +118,27 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
             setOnClickListener { service.openSettings() }
         }
 
+        langButton = TextView(service).apply {
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            isClickable = true
+            setOnClickListener { toggleLanguage() }
+        }
+
+        candidateRow = android.widget.LinearLayout(service).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4f).toInt(), 0, dp(4f).toInt(), 0)
+        }
+
+        candidateScroll = android.widget.HorizontalScrollView(service).apply {
+            isHorizontalScrollBarEnabled = false
+            visibility = GONE
+            addView(candidateRow)
+        }
+
+        PinyinEngine.setOnLoaded { post { refreshCandidates() } }
+
         panel = ClipboardPanel(service)
         emojiPanel = EmojiPanel(service)
 
@@ -92,6 +146,8 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
 
         addView(surface)
         addView(clipPill)
+        addView(candidateScroll)
+        addView(langButton)
         addView(gear)
         addView(panel)
         addView(emojiPanel)
@@ -110,6 +166,10 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         applyColors()
         service.clips.addListener(clipListener)
         refreshClipPill()
+        composing.clear()
+        updateLangButton()
+        refreshCandidates()
+        PinyinEngine.warmUp(service)
 
         // 上浮入场
         alpha = 0f
@@ -172,6 +232,77 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
 
     private fun dp(value: Float): Float = value * density
 
+    private fun toggleLanguage() {
+        service.prefs.chineseMode = !service.prefs.chineseMode
+        composing.clear()
+        refreshCandidates()
+        updateLangButton()
+        service.feedback(this, Haptics.LIGHT)
+    }
+
+    private fun updateLangButton() {
+        langButton.text = if (service.prefs.chineseMode) "中" else "EN"
+        langButton.setTextColor(
+            if (service.prefs.chineseMode) {
+                if (dark) Theme.blend(accentColor, 0xFFFFFFFF.toInt(), 0.3f) else accentColor
+            } else {
+                if (dark) 0xFF8E939B.toInt() else 0xFF8A9099.toInt()
+            },
+        )
+    }
+
+    /** 把当前拼音串上屏：优先第一个候选，没有候选就上原始字母。 */
+    private fun commitComposition() {
+        val raw = composing.toString()
+        if (raw.isEmpty()) return
+        val word = candidates.firstOrNull() ?: raw
+        service.commitText(word)
+        composing.clear()
+        refreshCandidates()
+    }
+
+    private fun refreshCandidates() {
+        val active = composing.isNotEmpty()
+        clipPill.visibility = if (active) INVISIBLE else VISIBLE
+        candidateScroll.visibility = if (active) VISIBLE else GONE
+        candidateRow.removeAllViews()
+        if (!active) {
+            candidates = emptyList()
+            return
+        }
+        candidates = PinyinEngine.candidates(service, composing.toString()).distinct()
+        if (candidates.isEmpty()) {
+            candidateRow.addView(candidateChip(composing.toString(), primary = false))
+        } else {
+            candidates.take(9).forEachIndexed { index, word ->
+                candidateRow.addView(candidateChip(word, primary = index == 0))
+            }
+        }
+    }
+
+    private fun candidateChip(text: String, primary: Boolean): TextView = TextView(service).apply {
+        setText(text)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+        setPadding(dp(14f).toInt(), 0, dp(14f).toInt(), 0)
+        setTextColor(
+            when {
+                primary -> if (dark) Theme.blend(accentColor, 0xFFFFFFFF.toInt(), 0.3f) else accentColor
+                dark -> 0xFFE8EAED.toInt()
+                else -> 0xFF1B1D24.toInt()
+            },
+        )
+        layoutParams = android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+        )
+        setOnClickListener {
+            service.commitText(text)
+            composing.clear()
+            refreshCandidates()
+            service.feedback(this@ImeView, Haptics.LIGHT)
+        }
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val maxHeight = MeasureSpec.getSize(heightMeasureSpec)
@@ -197,7 +328,15 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         val exactlyH = MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
         surface.measure(exactlyW, exactlyH)
         clipPill.measure(
-            MeasureSpec.makeMeasureSpec(width - dp(48f).toInt(), MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(width - dp(110f).toInt(), MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(dp(30f).toInt(), MeasureSpec.EXACTLY),
+        )
+        candidateScroll.measure(
+            MeasureSpec.makeMeasureSpec(width - dp(110f).toInt(), MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(dp(32f).toInt(), MeasureSpec.EXACTLY),
+        )
+        langButton.measure(
+            MeasureSpec.makeMeasureSpec(dp(44f).toInt(), MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(dp(30f).toInt(), MeasureSpec.EXACTLY),
         )
         gear.measure(
@@ -214,8 +353,10 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         val barH = dp(CLIP_BAR_HEIGHT_DP).toInt()
         val bottomGap = dp(4f).toInt()
 
-        clipPill.layout(dp(6f).toInt(), dp(7f).toInt(), width - dp(50f).toInt(), dp(37f).toInt())
-        gear.layout(width - dp(48f).toInt(), dp(4f).toInt(), width - dp(4f).toInt(), dp(40f).toInt())
+        clipPill.layout(dp(6f).toInt(), dp(7f).toInt(), width - dp(104f).toInt(), dp(37f).toInt())
+        candidateScroll.layout(dp(6f).toInt(), dp(7f).toInt(), width - dp(104f).toInt(), dp(39f).toInt())
+        langButton.layout(width - dp(98f).toInt(), dp(7f).toInt(), width - dp(54f).toInt(), dp(37f).toInt())
+        gear.layout(width - dp(52f).toInt(), dp(4f).toInt(), width - dp(4f).toInt(), dp(40f).toInt())
 
         surface.layout(0, barH, width, height - bottomGap)
         panel.layout(0, 0, width, height)

@@ -98,6 +98,10 @@ class SettingsActivity : Activity() {
             prefs.dynamicColor = checked
         }
 
+        addSwitch(root, "中文拼音输入", "开启后字母先进候选栏；键盘右上角「中/EN」也能随时切", prefs.chineseMode) { checked ->
+            prefs.chineseMode = checked
+        }
+
         val blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
         val blurSwitch = addSwitch(
             root,
@@ -184,7 +188,7 @@ class SettingsActivity : Activity() {
         }
 
         val version = TextView(this).apply {
-            text = "磨砂键盘 v0.3.0"
+            text = "磨砂键盘 v0.4.0"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTextColor(colorSub)
             setPadding(0, dp(32f), 0, 0)

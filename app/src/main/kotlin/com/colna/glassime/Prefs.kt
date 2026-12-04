@@ -41,6 +41,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("dynamic_color", true)
         set(value) = sp.edit().putBoolean("dynamic_color", value).apply()
 
+    /** 中文拼音模式：字母先进候选栏，选词后才上屏。 */
+    var chineseMode: Boolean
+        get() = sp.getBoolean("chinese_mode", true)
+        set(value) = sp.edit().putBoolean("chinese_mode", value).apply()
+
     var syncEnabled: Boolean
         get() = sp.getBoolean("sync_enabled", false)
         set(value) = sp.edit().putBoolean("sync_enabled", value).apply()
