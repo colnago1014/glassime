@@ -16,11 +16,12 @@ object KeyboardLayout {
             rows.add(third)
 
             val bottom = ArrayList<Key>()
-            bottom.add(Key.special(Key.T_MODE, "?123", 1.7f))
-            bottom.add(Key.ch(","))
-            bottom.add(Key(Key.T_SPACE, "space", " ", 4.3f))
-            bottom.add(Key.ch("."))
-            bottom.add(Key.special(Key.T_ENTER, "⏎", 1.7f))
+            bottom.add(Key.special(Key.T_MODE, "?123", 1.5f))
+            bottom.add(Key(Key.T_EMOJI, "☺", null, 1.0f))
+            bottom.add(Key.ch(",", 0.9f))
+            bottom.add(Key(Key.T_SPACE, "space", " ", 3.6f))
+            bottom.add(Key.ch(".", 0.9f))
+            bottom.add(Key.special(Key.T_ENTER, "⏎", 1.5f))
             rows.add(bottom)
         } else {
             rows.add(chars("1234567890"))
@@ -34,11 +35,12 @@ object KeyboardLayout {
             rows.add(third)
 
             val bottom = ArrayList<Key>()
-            bottom.add(Key.special(Key.T_MODE, "ABC", 1.7f))
-            bottom.add(Key.ch(","))
-            bottom.add(Key(Key.T_SPACE, "space", " ", 4.3f))
-            bottom.add(Key.ch("."))
-            bottom.add(Key.special(Key.T_ENTER, "⏎", 1.7f))
+            bottom.add(Key.special(Key.T_MODE, "ABC", 1.5f))
+            bottom.add(Key(Key.T_EMOJI, "☺", null, 1.0f))
+            bottom.add(Key.ch(",", 0.9f))
+            bottom.add(Key(Key.T_SPACE, "space", " ", 3.6f))
+            bottom.add(Key.ch(".", 0.9f))
+            bottom.add(Key.special(Key.T_ENTER, "⏎", 1.5f))
             rows.add(bottom)
         }
         return rows

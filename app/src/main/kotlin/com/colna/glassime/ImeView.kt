@@ -24,6 +24,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
     private val clipPill: TextView
     private val gear: TextView
     private val panel: ClipboardPanel
+    private val emojiPanel: EmojiPanel
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -51,8 +52,17 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
                 override fun onBackspace() = service.backspace()
                 override fun onEnter() = service.enter()
                 override fun onHide() = service.requestHideSelf(0)
-                override fun onClipboard() = panel.toggle(service.clips.items())
+                override fun onClipboard() {
+                    emojiPanel.hide()
+                    panel.toggle(service.clips.items())
+                }
                 override fun onSettings() = service.openSettings()
+                override fun onEmoji() {
+                    panel.hide()
+                    emojiPanel.toggle()
+                }
+
+                override fun onCursorMove(steps: Int) = service.moveCursor(steps)
                 override fun onFeedback(strength: Int) = service.feedback(this@ImeView, strength)
             }
         }
@@ -75,6 +85,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         }
 
         panel = ClipboardPanel(service)
+        emojiPanel = EmojiPanel(service)
 
         surface.onPressVisualChanged = { invalidate() }
 
@@ -82,6 +93,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         addView(clipPill)
         addView(gear)
         addView(panel)
+        addView(emojiPanel)
     }
 
     fun onShow() {
@@ -91,6 +103,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         edgePaint.strokeWidth = dp(1f)
         surface.setDark(dark)
         surface.setGlass(glassActive)
+        emojiPanel.setDark(dark)
         applyColors()
         service.clips.addListener(clipListener)
         refreshClipPill()
@@ -104,6 +117,8 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
     fun onHide() {
         service.clips.removeListener(clipListener)
         panel.hide()
+        emojiPanel.hide()
+        surface.cancelPopup()
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
@@ -144,6 +159,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         }
         clipPill.setOnClickListener { service.pasteLatestClip() }
         clipPill.setOnLongClickListener {
+            emojiPanel.hide()
             panel.show(service.clips.items())
             true
         }
@@ -186,6 +202,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
             MeasureSpec.makeMeasureSpec(dp(40f).toInt(), MeasureSpec.EXACTLY),
         )
         panel.measure(exactlyW, exactlyH)
+        emojiPanel.measure(exactlyW, exactlyH)
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -199,6 +216,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
 
         surface.layout(0, barH, width, height - bottomGap)
         panel.layout(0, 0, width, height)
+        emojiPanel.layout(0, 0, width, height)
     }
 
     override fun generateDefaultLayoutParams(): LayoutParams =
@@ -212,10 +230,60 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
         drawKeyBubble(canvas)
+        drawVariantPopup(canvas)
+    }
+
+    /** 长按字母弹出的变体条。 */
+    private fun drawVariantPopup(canvas: Canvas) {
+        if (!surface.isPopupActive()) return
+        val row = surface.popupRowRect() ?: return
+        val variants = surface.popupVariants()
+        if (variants.isEmpty()) return
+        val selected = surface.popupSelected()
+
+        val top0 = surface.top.toFloat()
+        val r = RectF(row.left, row.top + top0, row.right, row.bottom + top0)
+        val pad = dp(6f)
+        val container = RectF(r.left - pad, r.top - pad, r.right + pad, r.bottom + pad)
+        if (container.top < dp(4f)) {
+            val shift = dp(4f) - container.top
+            container.offset(0f, shift)
+            r.offset(0f, shift)
+        }
+
+        bubblePaint.shader = null
+        bubblePaint.color = if (dark) 0x66000000 else 0x33000000
+        val shadow = RectF(container)
+        shadow.offset(0f, dp(4f))
+        canvas.drawRoundRect(shadow, dp(18f), dp(18f), bubblePaint)
+
+        bubblePaint.color = if (dark) 0xF71C1F25.toInt() else 0xF7FFFFFF.toInt()
+        canvas.drawRoundRect(container, dp(18f), dp(18f), bubblePaint)
+
+        edgePaint.color = if (dark) 0x33FFFFFF else 0xCCFFFFFF.toInt()
+        edgePaint.style = Paint.Style.STROKE
+        canvas.drawRoundRect(container, dp(18f), dp(18f), edgePaint)
+
+        val itemW = r.width() / variants.size
+        for (i in variants.indices) {
+            val cx = r.left + itemW * (i + 0.5f)
+            if (i == selected) {
+                bubblePaint.color = if (dark) 0x33FFFFFF else 0x1A000000
+                canvas.drawRoundRect(
+                    RectF(cx - itemW / 2f + dp(2f), r.top, cx + itemW / 2f - dp(2f), r.bottom),
+                    dp(12f), dp(12f), bubblePaint,
+                )
+            }
+            bubbleTextPaint.color = if (dark) 0xFFF5F6F8.toInt() else 0xFF101215.toInt()
+            bubbleTextPaint.textSize = minOf(r.height() * 0.54f, itemW * 0.62f)
+            val baseline = r.centerY() - (bubbleTextPaint.ascent() + bubbleTextPaint.descent()) / 2f
+            canvas.drawText(variants[i], cx, baseline, bubbleTextPaint)
+        }
     }
 
     /** 按下的字母在键上方浮起来，画在父容器上才能越出键盘的边界。 */
     private fun drawKeyBubble(canvas: Canvas) {
+        if (surface.isPopupActive()) return
         val label = surface.previewLabel() ?: return
         val keyRect = surface.previewRect() ?: return
         val progress = surface.previewProgress()

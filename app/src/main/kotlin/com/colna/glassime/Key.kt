@@ -17,6 +17,7 @@ class Key(
         const val T_CLIPBOARD = 6
         const val T_SETTINGS = 7
         const val T_HIDE = 8
+        const val T_EMOJI = 9
 
         @JvmStatic
         fun ch(value: String, weight: Float = 1f) = Key(T_CHAR, value, value, weight)

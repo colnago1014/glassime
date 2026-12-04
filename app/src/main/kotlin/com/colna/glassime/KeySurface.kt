@@ -28,6 +28,11 @@ class KeySurface(context: Context) : View(context) {
         fun onClipboard()
         fun onSettings()
 
+        fun onEmoji()
+
+        /** 空格左右滑动时移动光标，正负表示方向。 */
+        fun onCursorMove(steps: Int)
+
         /** strength: Haptics.LIGHT / Haptics.MEDIUM */
         fun onFeedback(strength: Int)
     }
@@ -72,6 +77,39 @@ class KeySurface(context: Context) : View(context) {
 
     /** 父容器要跟着重绘，气泡才能画在键盘上方的区域里。 */
     var onPressVisualChanged: (() -> Unit)? = null
+
+    // 长按变体
+    private var popupActive = false
+    private var popupVariants: List<String> = emptyList()
+    private var popupSelected = 0
+    private var popupAnchor: RectF? = null
+    private var downX = 0f
+    private var downY = 0f
+    private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+
+    // 空格滑动移光标
+    private var cursorSteps = 0
+    private var cursorMoved = false
+
+    private val variants: Map<Char, List<String>> = mapOf(
+        'a' to listOf("a", "à", "á", "â", "ä", "æ", "ã", "å"),
+        'c' to listOf("c", "ç", "ć", "č"),
+        'd' to listOf("d", "ď"),
+        'e' to listOf("e", "è", "é", "ê", "ë", "ē", "ę"),
+        'g' to listOf("g", "ğ"),
+        'i' to listOf("i", "ì", "í", "î", "ï", "ī"),
+        'l' to listOf("l", "ł"),
+        'n' to listOf("n", "ñ", "ń"),
+        'o' to listOf("o", "ò", "ó", "ô", "ö", "õ", "ø", "ō"),
+        'r' to listOf("r", "ř"),
+        's' to listOf("s", "ß", "ś", "š"),
+        't' to listOf("t", "ť"),
+        'u' to listOf("u", "ù", "ú", "û", "ü", "ū"),
+        'y' to listOf("y", "ý", "ÿ"),
+        'z' to listOf("z", "ź", "ž"),
+    )
+
+    private val longPressRunnable = Runnable { startPopup() }
 
     private val repeater = object : Runnable {
         override fun run() {
@@ -161,8 +199,80 @@ class KeySurface(context: Context) : View(context) {
 
     fun previewProgress(): Float = pressProgress
 
+    // ---- 长按变体条 ----
+
+    fun isPopupActive(): Boolean = popupActive
+
+    fun popupVariants(): List<String> = popupVariants
+
+    fun popupSelected(): Int = popupSelected
+
+    /** 变体条在键盘坐标系里的位置。 */
+    fun popupRowRect(): RectF? {
+        val anchor = popupAnchor ?: return null
+        if (popupVariants.isEmpty()) return null
+        val itemW = maxOf(anchor.width() * 0.92f, dp(46f))
+        val h = anchor.height() * 0.95f
+        val totalW = itemW * popupVariants.size
+        var left = anchor.centerX() - totalW / 2f
+        left = left.coerceIn(dp(4f), width - totalW - dp(4f))
+        val top = anchor.top - h - dp(10f)
+        return RectF(left, top, left + totalW, top + h)
+    }
+
+    private fun startPopup() {
+        if (pressed !in keys.indices) return
+        val key = keys[pressed]
+        if (key.type != Key.T_CHAR) return
+        val ch = key.value?.lowercase()?.firstOrNull() ?: return
+        val list = variants[ch] ?: return
+        popupVariants = list
+        popupSelected = 0
+        popupAnchor = RectF(rects[pressed])
+        popupActive = true
+        longPressConsumed = true
+        listener?.onFeedback(Haptics.LIGHT)
+        invalidate()
+        onPressVisualChanged?.invoke()
+    }
+
+    private fun updatePopupSelection(x: Float) {
+        val row = popupRowRect() ?: return
+        if (popupVariants.isEmpty()) return
+        val itemW = row.width() / popupVariants.size
+        val index = ((x - row.left) / itemW).toInt().coerceIn(0, popupVariants.size - 1)
+        if (index != popupSelected) {
+            popupSelected = index
+            listener?.onFeedback(Haptics.LIGHT)
+            invalidate()
+            onPressVisualChanged?.invoke()
+        }
+    }
+
+    private fun finishPopup() {
+        val selected = popupVariants.getOrNull(popupSelected)
+        val hadPopup = popupActive
+        popupActive = false
+        popupVariants = emptyList()
+        popupAnchor = null
+        invalidate()
+        onPressVisualChanged?.invoke()
+        if (hadPopup && !selected.isNullOrEmpty()) {
+            listener?.onText(selected)
+        }
+    }
+
+    fun cancelPopup() {
+        if (!popupActive) return
+        popupActive = false
+        popupVariants = emptyList()
+        popupAnchor = null
+        invalidate()
+        onPressVisualChanged?.invoke()
+    }
+
     private fun isModifierKey(key: Key): Boolean = when (key.type) {
-        Key.T_SHIFT, Key.T_BACKSPACE, Key.T_MODE, Key.T_SETTINGS, Key.T_CLIPBOARD, Key.T_HIDE -> true
+        Key.T_SHIFT, Key.T_BACKSPACE, Key.T_MODE, Key.T_SETTINGS, Key.T_CLIPBOARD, Key.T_HIDE, Key.T_EMOJI -> true
         else -> false
     }
 
@@ -326,18 +436,44 @@ class KeySurface(context: Context) : View(context) {
                 if (index < 0) return false
                 pressed = index
                 longPressConsumed = false
+                downX = event.x
+                downY = event.y
+                cursorSteps = 0
+                cursorMoved = false
                 animatePress(1f, 90L)
                 val key = keys[index]
                 emitFeedback(key)
                 if (key.type == Key.T_BACKSPACE) {
                     repeatActive = true
                     handler.postDelayed(repeater, REPEAT_DELAY_MS)
+                } else if (key.type == Key.T_CHAR) {
+                    handler.postDelayed(longPressRunnable, LONG_PRESS_MS)
                 }
                 return true
             }
 
             MotionEvent.ACTION_MOVE -> {
                 if (pressed < 0) return true
+                if (popupActive) {
+                    updatePopupSelection(event.x)
+                    return true
+                }
+                if (pressed < keys.size && keys[pressed].type == Key.T_SPACE) {
+                    // 每滑 10dp 约等于一个字符，边走边给触感
+                    val steps = ((event.x - downX) / dp(10f)).toInt()
+                    if (steps != cursorSteps) {
+                        val delta = steps - cursorSteps
+                        cursorSteps = steps
+                        cursorMoved = true
+                        handler.removeCallbacks(longPressRunnable)
+                        listener?.onCursorMove(delta)
+                        listener?.onFeedback(Haptics.LIGHT)
+                    }
+                    return true
+                }
+                if (Math.abs(event.x - downX) > touchSlop || Math.abs(event.y - downY) > touchSlop) {
+                    handler.removeCallbacks(longPressRunnable)
+                }
                 val index = indexAt(event.x, event.y)
                 if (index != pressed) {
                     cancelRepeat()
@@ -350,22 +486,34 @@ class KeySurface(context: Context) : View(context) {
             }
 
             MotionEvent.ACTION_UP -> {
+                handler.removeCallbacks(longPressRunnable)
                 cancelRepeat()
+                if (popupActive) {
+                    finishPopup()
+                    pressed = -1
+                    longPressConsumed = false
+                    return true
+                }
                 if (pressed >= 0) {
                     val index = pressed
+                    val wasCursorMove = cursorMoved
                     animatePress(0f, 120L)
                     pressed = -1
-                    if (index < keys.size && indexAt(event.x, event.y) == index) {
+                    if (!wasCursorMove && index < keys.size && indexAt(event.x, event.y) == index) {
                         val skip = longPressConsumed && keys[index].type == Key.T_BACKSPACE
                         if (!skip) dispatch(keys[index])
                     }
                 }
                 longPressConsumed = false
+                cursorMoved = false
+                cursorSteps = 0
                 return true
             }
 
             MotionEvent.ACTION_CANCEL -> {
+                handler.removeCallbacks(longPressRunnable)
                 cancelRepeat()
+                cancelPopup()
                 animatePress(0f, 120L)
                 pressed = -1
                 longPressConsumed = false
@@ -425,6 +573,7 @@ class KeySurface(context: Context) : View(context) {
 
             Key.T_CLIPBOARD -> listener.onClipboard()
             Key.T_SETTINGS -> listener.onSettings()
+            Key.T_EMOJI -> listener.onEmoji()
             Key.T_HIDE -> listener.onHide()
         }
     }
@@ -432,5 +581,6 @@ class KeySurface(context: Context) : View(context) {
     companion object {
         private const val REPEAT_DELAY_MS = 380L
         private const val REPEAT_INTERVAL_MS = 55L
+        private const val LONG_PRESS_MS = 380L
     }
 }

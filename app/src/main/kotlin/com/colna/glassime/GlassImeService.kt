@@ -120,6 +120,24 @@ class GlassImeService : InputMethodService() {
         feedback(imeView, Haptics.LIGHT)
     }
 
+    /** 空格滑动时移动光标：优先用 ExtractedText 拿位置，拿不到就发方向键。 */
+    fun moveCursor(steps: Int) {
+        if (steps == 0) return
+        val connection = currentInputConnection ?: return
+        val text = connection.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)
+        if (text == null || text.selectionStart < 0) {
+            val keyCode = if (steps < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+            repeat(kotlin.math.abs(steps)) {
+                connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+                connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+            }
+            return
+        }
+        val length = text.text?.length ?: 0
+        val target = (text.selectionStart + steps).coerceIn(0, length)
+        connection.setSelection(target, target)
+    }
+
     fun openSettings() {
         try {
             val intent = Intent(this, SettingsActivity::class.java)
