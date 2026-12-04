@@ -39,6 +39,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
 
     private var dark = false
     private var glassActive = true
+    private var accentColor = 0xFF3B70E8.toInt()
 
     private val clipListener: () -> Unit = { refreshClipPill() }
 
@@ -103,6 +104,8 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         edgePaint.strokeWidth = dp(1f)
         surface.setDark(dark)
         surface.setGlass(glassActive)
+        accentColor = Theme.accent(service, service.prefs)
+        surface.setAccent(accentColor)
         emojiPanel.setDark(dark)
         applyColors()
         service.clips.addListener(clipListener)
@@ -268,7 +271,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         for (i in variants.indices) {
             val cx = r.left + itemW * (i + 0.5f)
             if (i == selected) {
-                bubblePaint.color = if (dark) 0x33FFFFFF else 0x1A000000
+                bubblePaint.color = (0x33 shl 24) or (accentColor and 0xFFFFFF)
                 canvas.drawRoundRect(
                     RectF(cx - itemW / 2f + dp(2f), r.top, cx + itemW / 2f - dp(2f), r.bottom),
                     dp(12f), dp(12f), bubblePaint,

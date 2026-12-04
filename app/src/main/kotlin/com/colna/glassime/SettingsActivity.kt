@@ -94,6 +94,10 @@ class SettingsActivity : Activity() {
             recreate()
         })
 
+        addSwitch(root, "跟随壁纸取色", "从壁纸主色派生回车和 Shift 的颜色", prefs.dynamicColor) { checked ->
+            prefs.dynamicColor = checked
+        }
+
         val blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
         val blurSwitch = addSwitch(
             root,

@@ -71,6 +71,8 @@ class KeySurface(context: Context) : View(context) {
     private var lastShiftTap = 0L
     private var dark = false
     private var glass = true
+    private var accent = 0xFF3B70E8.toInt()
+    private var accentDark = 0xFF2F65D0.toInt()
 
     private var pressProgress = 0f
     private var pressAnimator: ValueAnimator? = null
@@ -136,6 +138,13 @@ class KeySurface(context: Context) : View(context) {
     /** false = 系统不支持窗口模糊（Android 12 以下），按键退化成纯色，别让人看花眼。 */
     fun setGlass(glass: Boolean) {
         this.glass = glass
+        invalidate()
+    }
+
+    /** 强调色（回车 / Shift 激活 / 变体选中），默认蓝，可从壁纸取。 */
+    fun setAccent(color: Int) {
+        accent = color
+        accentDark = Theme.darker(color)
         invalidate()
     }
 
@@ -307,8 +316,8 @@ class KeySurface(context: Context) : View(context) {
             accentActive -> {
                 keyPaint.shader = LinearGradient(
                     rect.left, rect.top, rect.left, rect.bottom,
-                    if (progress > 0.5f) 0xFF2F65D0.toInt() else 0xFF4C8DF6.toInt(),
-                    0xFF3B70E8.toInt(),
+                    if (progress > 0.5f) accentDark else Theme.blend(accent, 0xFFFFFFFF.toInt(), 0.16f),
+                    accentDark,
                     Shader.TileMode.CLAMP,
                 )
             }
@@ -366,7 +375,7 @@ class KeySurface(context: Context) : View(context) {
         canvas.drawText(label, rect.centerX(), baseline, labelPaint)
 
         if (key.type == Key.T_SHIFT && shiftState == 2) {
-            bubbleTextPaint.color = if (dark) 0xFF7FB2E5.toInt() else 0xFF3B70E8.toInt()
+            bubbleTextPaint.color = if (dark) Theme.blend(accent, 0xFFFFFFFF.toInt(), 0.35f) else accent
             canvas.drawCircle(rect.centerX(), rect.bottom - dp(9f), dp(2.2f), bubbleTextPaint)
         }
     }

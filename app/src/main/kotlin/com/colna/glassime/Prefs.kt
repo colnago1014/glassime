@@ -36,6 +36,11 @@ class Prefs(context: Context) {
         }
         set(value) = sp.edit().putInt("theme_mode", value).apply()
 
+    /** 从壁纸主色派生强调色（Material You 风格）。 */
+    var dynamicColor: Boolean
+        get() = sp.getBoolean("dynamic_color", true)
+        set(value) = sp.edit().putBoolean("dynamic_color", value).apply()
+
     var syncEnabled: Boolean
         get() = sp.getBoolean("sync_enabled", false)
         set(value) = sp.edit().putBoolean("sync_enabled", value).apply()
