@@ -132,10 +132,10 @@ def to_simplified(word, ts):
     return "".join(ts.get(ch, ch) for ch in word)
 
 
-def load_rime_dict(essay, ts):
+def load_rime_dict(essay, ts, char_pinyin):
     path = os.path.join(DICT, "luna_pinyin.dict.yaml")
     table = {}
-    sylls = {}
+    word_sylls = {}
     started = False
     with open(path, encoding="utf-8") as f:
         for line in f:
@@ -153,10 +153,16 @@ def load_rime_dict(essay, ts):
             if not word or not pinyin:
                 continue
             word = to_simplified(word, ts)
-            split = [normalize(p) for p in pinyin.split(" ") if p.strip()]
+            # Rime 用空格和撇号分隔音节（如「尼奥」= ní'ào），两种都要切开
+            split = [normalize(p) for p in pinyin.replace("'", " ").split(" ") if p.strip()]
             split = [p for p in split if p]
             if not split:
                 continue
+            # 音节数和字数对不上时，按单字读音重算，避免「尼奥」被当成一个音节 niao
+            if len(split) != len(word):
+                per = [char_pinyin.get(ch) for ch in word]
+                if all(per):
+                    split = per
             key = "".join(split)
             if not key or len(key) > MAX_ENTRY_LEN or not key.isascii():
                 continue
@@ -169,11 +175,11 @@ def load_rime_dict(essay, ts):
             bucket = table.setdefault(key, {})
             if bucket.get(word, -1) < weight:
                 bucket[word] = weight
-            sylls.setdefault(key, split)
-    return table, sylls
+            word_sylls.setdefault(word, split)
+    return table, word_sylls
 
 
-def add_essay_phrases(table, essay, char_pinyin, ts, weights, sylls):
+def add_essay_phrases(table, essay, char_pinyin, ts, weights, word_sylls):
     """用单字读音给常用词注音，补上词典里缺的短语。"""
     added = 0
     for word, weight in essay.items():
@@ -198,7 +204,7 @@ def add_essay_phrases(table, essay, char_pinyin, ts, weights, sylls):
         if bucket.get(word, -1) < weight:
             bucket[word] = weight
             added += 1
-        sylls.setdefault(key, parts)
+        word_sylls.setdefault(word, parts)
     return added
 
 
@@ -231,46 +237,58 @@ def add_particle_phrases(table, sylls, weights):
 def main():
     essay = load_essay()
     jieba = load_jieba()
-    # jieba 词频当主排序（量大、简体、覆盖常用词），essay 只做同分时的微调
+    # 词频：jieba 为主（简体、量大），essay 做小幅补充
     weights = {w: jieba[w] * 1000 for w in jieba}
     for w, v in essay.items():
         weights[w] = weights.get(w, 0) + v
     char_pinyin = load_char_pinyin()
     ts = load_ts_chars()
-    table, sylls = load_rime_dict(weights, ts)
-    added = add_essay_phrases(table, essay, char_pinyin, ts, weights, sylls)
+    table, word_sylls = load_rime_dict(weights, ts, char_pinyin)
+    add_essay_phrases(table, essay, char_pinyin, ts, weights, word_sylls)
 
-    rows = []
-    for key, words in table.items():
-        ordered = sorted(words.items(), key=lambda kv: (-kv[1], len(kv[0]), kv[0]))
-        top = [w for w, _ in ordered[:MAX_CANDIDATES] if w]
-        if not top:
-            continue
-        split = sylls.get(key) or [key]
-        rows.append((ordered[0][1], key, split, top))
-    rows.sort(key=lambda r: -r[0])
+    # 展开成词条级：每个词一条，带自己的词频，按词频降序
+    words = []
+    for key, bucket in table.items():
+        for w, wt in bucket.items():
+            split = word_sylls.get(w)
+            if not split:
+                continue
+            if not w or len(w) > 6 or wt < 10:
+                continue
+            words.append((wt, split, w))
+    words.sort(key=lambda r: -r[0])
 
-    # 三列：完整拼音 <TAB> 音节（空格分隔） <TAB> 候选
-    entries = []
     lines = []
-    for best, key, split, top in rows[:MAX_LINES]:
-        lines.append(key + "\t" + " ".join(split) + "\t" + " ".join(top))
-        entries.append((best, split, top))
+    for wt, split, w in words[:MAX_LINES]:
+        # 音节 <TAB> 词 <TAB> 词频
+        lines.append(" ".join(split) + "\t" + w + "\t" + str(min(wt // 1000, 999999)))
 
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines))
     size = os.path.getsize(OUT)
-    print(f"luna={len(table)} added={added} lines={len(lines)} size={size/1024:.0f}KB")
+    print(f"entries={len(lines)} size={size/1024:.0f}KB")
 
-    # ---- 用和 App 一样的逻辑做一次离线自检 ----
+    # ---- 离线自检：和 App 用同一套打分 ----
+    import math
+    parsed = []
     syll_set = set()
-    for _, split, _ in entries:
-        for s in split:
+    for line in lines:
+        split, word, freq = line.split("\t")
+        syl = split.split(" ")
+        parsed.append((syl, word, int(freq)))
+        for s in syl:
             syll_set.add(s)
 
+    PARTICLES = [("呀", "ya"), ("啊", "a"), ("吧", "ba"), ("呢", "ne"), ("吗", "ma"), ("哦", "o"), ("哈", "ha")]
+
+    def particle_of(tok):
+        for ch, py in PARTICLES:
+            if py.startswith(tok):
+                return ch
+        return None
+
     def segment(inp):
-        """把输入切成音节片段：能整音节就整音节，否则退化为单字母缩写。"""
         toks, i = [], 0
         while i < len(inp):
             matched = False
@@ -286,55 +304,52 @@ def main():
                 i += 1
         return toks
 
-    PARTICLES = [("呀", "ya"), ("啊", "a"), ("吧", "ba"), ("呢", "ne"), ("吗", "ma"), ("哦", "o"), ("哈", "ha")]
-
-    def particle_of(token):
-        for ch, py in PARTICLES:
-            if py.startswith(token):
-                return ch
-        return None
-
     def suggest(inp, limit=9):
         tokens = segment(inp)
         if not tokens:
             return []
-        total = len(entries)
         scored = {}
-        for idx, (weight, syllables, words) in enumerate(entries[:60000]):
-            score = total - idx  # 文件按词频排序，用序号近似权重
+        scan = parsed[:80000]
+        for syllables, word, freq in scan:
+            base = int(math.log10(freq + 1) * 1000)
             n, k = len(syllables), len(tokens)
             if k <= n:
-                if all(syllables[i].startswith(tokens[i]) for i in range(k)):
-                    for w in words:
-                        if scored.get(w, 0) < score:
-                            scored[w] = score
+                exact = True
+                ok = True
+                for i in range(k):
+                    if not syllables[i].startswith(tokens[i]):
+                        ok = False
+                        break
+                    if syllables[i] != tokens[i]:
+                        exact = False
+                if not ok:
+                    continue
+                score = base + (3000 if exact else -2000)
             else:
                 if not all(syllables[i].startswith(tokens[i]) for i in range(n)):
                     continue
-                # 单字 + 语气词没意义（打 nih 不该出「你哈」），只给两字以上的词加尾巴
-                if len(words[0]) < 2:
+                if len(word) < 2:
                     continue
                 extras = tokens[n:]
                 if not extras or len(extras) > 2:
                     continue
-                suffix = ""
-                ok = True
+                tail = ""
+                good = True
                 for e in extras:
                     ch = particle_of(e)
                     if ch is None:
-                        ok = False
+                        good = False
                         break
-                    suffix += ch
-                if not ok:
+                    tail += ch
+                if not good:
                     continue
-                tail_score = score
-                for w in words[:3]:
-                    if scored.get(w + suffix, 0) < tail_score:
-                        scored[w + suffix] = tail_score
-        ordered = sorted(scored.items(), key=lambda kv: -kv[1])
-        return [w for w, _ in ordered[:limit]]
+                word = word + tail
+                score = base - 1000
+            if scored.get(word, -10**9) < score:
+                scored[word] = score
+        return [w for w, _ in sorted(scored.items(), key=lambda kv: -kv[1])[:limit]]
 
-    for probe in ("nih", "nihy", "nihao", "nihaoa", "nihm", "nihaoma", "zhongg", "wmy", "women", "nhy"):
+    for probe in ("ni", "nih", "nihy", "shi", "wo", "nihaoma", "zhongg", "women", "nhy"):
         print(probe, "->", " ".join(suggest(probe)))
 
 

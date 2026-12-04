@@ -1,24 +1,25 @@
 package com.colna.glassime
 
 import android.content.Context
+import kotlin.math.log10
 
 /**
- * 拼音联想。词典是构建时压出来的 assets/pinyin.tsv：
- *   每行 = 完整拼音 <TAB> 音节（空格分隔） <TAB> 候选词（空格分隔）
+ * 拼音联想。词典 assets/pinyin.tsv 是词条级的：
+ *   每行 = 音节（空格分隔） <TAB> 词 <TAB> 词频
  *
- * 匹配是音节级的：把输入切成音节片段（整音节或首字母缩写），
- * 再和词条的音节逐一比对，所以 ni / nih / nihy / nihaoma 都能出对应结果。
- * 多出来的片段如果是语气词（呀/啊/吗…），会动态拼成「你好呀」这种。
+ * 输入会先切成音节片段（整音节或首字母缩写），再和词条音节逐一比对；
+ * 排序主要看词自己的词频，再按「整音节命中 / 只打了前缀」做加减分，
+ * 多出来的片段如果是语气词（呀/啊/吗…）会拼成「你好呀」这种。
  */
 object PinyinEngine {
 
     private const val ASSET = "pinyin.tsv"
-    private const val MAX_SCAN = 60000
+    private const val MAX_SCAN = 80000
     private const val LIMIT = 9
 
     private class Entry(
         val syllables: Array<String>,
-        val words: Array<String>,
+        val word: String,
         val score: Int,
     )
 
@@ -63,14 +64,30 @@ object PinyinEngine {
             val n = entry.syllables.size
             val k = tokens.size
             if (k <= n) {
-                if (!prefixMatch(entry.syllables, tokens, k)) continue
-                for (w in entry.words) {
-                    if ((scored[w] ?: 0) < entry.score) scored[w] = entry.score
+                var exact = true
+                var matched = true
+                for (j in 0 until k) {
+                    val syl = entry.syllables[j]
+                    if (!syl.startsWith(tokens[j])) {
+                        matched = false
+                        break
+                    }
+                    if (syl != tokens[j]) exact = false
                 }
+                if (!matched) continue
+                val score = entry.score + if (exact) 3000 else -2000
+                if ((scored[entry.word] ?: Int.MIN_VALUE) < score) scored[entry.word] = score
             } else {
-                if (!prefixMatch(entry.syllables, tokens, n)) continue
+                var matched = true
+                for (j in 0 until n) {
+                    if (!entry.syllables[j].startsWith(tokens[j])) {
+                        matched = false
+                        break
+                    }
+                }
+                if (!matched) continue
                 // 单字 + 语气词没意义（打 nih 不该出「你哈」）
-                if (entry.words[0].length < 2) continue
+                if (entry.word.length < 2) continue
                 val extras = k - n
                 if (extras > 2) continue
                 val tail = StringBuilder()
@@ -84,10 +101,9 @@ object PinyinEngine {
                     tail.append(ch)
                 }
                 if (!ok) continue
-                for (w in entry.words.take(3)) {
-                    val word = w + tail
-                    if ((scored[word] ?: 0) < entry.score) scored[word] = entry.score
-                }
+                val word = entry.word + tail
+                val score = entry.score - 1000
+                if ((scored[word] ?: Int.MIN_VALUE) < score) scored[word] = score
             }
         }
 
@@ -96,13 +112,6 @@ object PinyinEngine {
             .sortedByDescending { it.value }
             .take(limit)
             .map { it.key }
-    }
-
-    private fun prefixMatch(syllables: Array<String>, tokens: List<String>, count: Int): Boolean {
-        for (i in 0 until count) {
-            if (!syllables[i].startsWith(tokens[i])) return false
-        }
-        return true
     }
 
     private fun particleOf(token: String): String? {
@@ -144,18 +153,17 @@ object PinyinEngine {
                 val list = ArrayList<Entry>(90000)
                 val sylSet = HashSet<String>(800)
                 context.assets.open(ASSET).bufferedReader(Charsets.UTF_8).useLines { lines ->
-                    var index = 0
                     for (line in lines) {
                         val first = line.indexOf('\t')
                         if (first <= 0) continue
                         val second = line.indexOf('\t', first + 1)
                         if (second <= 0) continue
-                        val syl = line.substring(first + 1, second).split(' ').filter { it.isNotEmpty() }
-                        val words = line.substring(second + 1).split(' ').filter { it.isNotEmpty() }
-                        if (syl.isEmpty() || words.isEmpty()) continue
+                        val syl = line.substring(0, first).split(' ').filter { it.isNotEmpty() }
+                        val word = line.substring(first + 1, second)
+                        val freq = line.substring(second + 1).toIntOrNull() ?: continue
+                        if (syl.isEmpty() || word.isEmpty()) continue
                         sylSet.addAll(syl)
-                        list.add(Entry(syl.toTypedArray(), words.toTypedArray(), 1_000_000 - index))
-                        index++
+                        list.add(Entry(syl.toTypedArray(), word, (log10(freq + 1.0) * 1000).toInt()))
                     }
                 }
                 entries = list

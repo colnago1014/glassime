@@ -93,6 +93,35 @@ class KeySurface(context: Context) : View(context) {
     private var cursorSteps = 0
     private var cursorMoved = false
 
+    // 上滑/下滑出符号
+    private var swipeDir = 0 // 0 无 / 1 上滑 / 2 下滑
+    private val swipeThreshold = dp(26f)
+
+    /** 每颗字母键上滑、下滑对应的符号。 */
+    private val altUp: Map<Char, String> = mapOf(
+        'q' to "1", 'w' to "2", 'e' to "3", 'r' to "4", 't' to "5",
+        'y' to "6", 'u' to "7", 'i' to "8", 'o' to "9", 'p' to "0",
+        'a' to "!", 's' to "?", 'd' to ":", 'f' to "'", 'g' to "/",
+        'h' to "*", 'j' to "^", 'k' to "<", 'l' to "[",
+        'z' to "{", 'x' to "}", 'c' to "(", 'v' to "[", 'b' to ";",
+        'n' to "\"", 'm' to "?",
+    )
+
+    private val altDown: Map<Char, String> = mapOf(
+        'q' to "@", 'w' to "#", 'e' to "$", 'r' to "%", 't' to "&",
+        'y' to "-", 'u' to "+", 'i' to "=", 'o' to "(", 'p' to ")",
+        'a' to ",", 's' to ".", 'd' to ";", 'f' to "\"", 'g' to "\\",
+        'h' to "~", 'j' to "`", 'k' to ">", 'l' to "]",
+        'z' to "|", 'x' to "_", 'c' to ")", 'v' to "]", 'b' to ":",
+        'n' to "'", 'm' to "!",
+    )
+
+    private fun altSymbol(key: Key, direction: Int): String? {
+        if (key.type != Key.T_CHAR) return null
+        val ch = key.value?.lowercase()?.firstOrNull() ?: return null
+        return if (direction == 1) altUp[ch] else altDown[ch]
+    }
+
     private val variants: Map<Char, List<String>> = mapOf(
         'a' to listOf("a", "à", "á", "â", "ä", "æ", "ã", "å"),
         'c' to listOf("c", "ç", "ć", "č"),
@@ -198,6 +227,9 @@ class KeySurface(context: Context) : View(context) {
     fun previewLabel(): String? {
         if (pressed !in keys.indices) return null
         val key = keys[pressed]
+        if (swipeDir != 0) {
+            return altSymbol(key, swipeDir)
+        }
         if (key.type != Key.T_CHAR) return null
         var text = key.value ?: return null
         if (shiftState != 0 && text.length == 1 && text[0].isLetter()) text = text.uppercase()
@@ -448,6 +480,7 @@ class KeySurface(context: Context) : View(context) {
                 downY = event.y
                 cursorSteps = 0
                 cursorMoved = false
+                swipeDir = 0
                 animatePress(1f, 90L)
                 val key = keys[index]
                 emitFeedback(key)
@@ -465,6 +498,23 @@ class KeySurface(context: Context) : View(context) {
                 if (popupActive) {
                     updatePopupSelection(event.x)
                     return true
+                }
+                // 上滑/下滑出符号：竖直位移够大且明显比横向大就锁住这颗键
+                if (pressed < keys.size && keys[pressed].type == Key.T_CHAR) {
+                    val dx = event.x - downX
+                    val dy = event.y - downY
+                    if (Math.abs(dy) > swipeThreshold && Math.abs(dy) > Math.abs(dx) * 1.1f) {
+                        val dir = if (dy < 0) 1 else 2
+                        if (dir != swipeDir) {
+                            swipeDir = dir
+                            handler.removeCallbacks(longPressRunnable)
+                            listener?.onFeedback(Haptics.LIGHT)
+                            invalidate()
+                            onPressVisualChanged?.invoke()
+                        }
+                        return true
+                    }
+                    if (swipeDir != 0) return true
                 }
                 if (pressed < keys.size && keys[pressed].type == Key.T_SPACE) {
                     // 每滑 10dp 约等于一个字符，边走边给触感
@@ -496,6 +546,17 @@ class KeySurface(context: Context) : View(context) {
             MotionEvent.ACTION_UP -> {
                 handler.removeCallbacks(longPressRunnable)
                 cancelRepeat()
+                if (swipeDir != 0) {
+                    val symbol = if (pressed in keys.indices) altSymbol(keys[pressed], swipeDir) else null
+                    swipeDir = 0
+                    pressed = -1
+                    animatePress(0f, 120L)
+                    invalidate()
+                    onPressVisualChanged?.invoke()
+                    if (!symbol.isNullOrEmpty()) listener?.onText(symbol)
+                    longPressConsumed = false
+                    return true
+                }
                 if (popupActive) {
                     finishPopup()
                     pressed = -1
@@ -522,6 +583,7 @@ class KeySurface(context: Context) : View(context) {
                 handler.removeCallbacks(longPressRunnable)
                 cancelRepeat()
                 cancelPopup()
+                swipeDir = 0
                 animatePress(0f, 120L)
                 pressed = -1
                 longPressConsumed = false
