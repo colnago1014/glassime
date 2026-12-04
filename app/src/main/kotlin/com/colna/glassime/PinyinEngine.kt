@@ -160,10 +160,11 @@ object PinyinEngine {
                         if (second <= 0) continue
                         val syl = line.substring(0, first).split(' ').filter { it.isNotEmpty() }
                         val word = line.substring(first + 1, second)
-                        val freq = line.substring(second + 1).toIntOrNull() ?: continue
+                        // 词典里存的就是对数分数，直接用
+                        val score = line.substring(second + 1).toIntOrNull() ?: continue
                         if (syl.isEmpty() || word.isEmpty()) continue
                         sylSet.addAll(syl)
-                        list.add(Entry(syl.toTypedArray(), word, (log10(freq + 1.0) * 1000).toInt()))
+                        list.add(Entry(syl.toTypedArray(), word, score))
                     }
                 }
                 entries = list
