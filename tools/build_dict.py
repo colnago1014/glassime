@@ -135,6 +135,7 @@ def to_simplified(word, ts):
 def load_rime_dict(essay, ts):
     path = os.path.join(DICT, "luna_pinyin.dict.yaml")
     table = {}
+    sylls = {}
     started = False
     with open(path, encoding="utf-8") as f:
         for line in f:
@@ -152,7 +153,11 @@ def load_rime_dict(essay, ts):
             if not word or not pinyin:
                 continue
             word = to_simplified(word, ts)
-            key = normalize(pinyin)
+            split = [normalize(p) for p in pinyin.split(" ") if p.strip()]
+            split = [p for p in split if p]
+            if not split:
+                continue
+            key = "".join(split)
             if not key or len(key) > MAX_ENTRY_LEN or not key.isascii():
                 continue
             weight = essay.get(word, 0)
@@ -164,10 +169,11 @@ def load_rime_dict(essay, ts):
             bucket = table.setdefault(key, {})
             if bucket.get(word, -1) < weight:
                 bucket[word] = weight
-    return table
+            sylls.setdefault(key, split)
+    return table, sylls
 
 
-def add_essay_phrases(table, essay, char_pinyin, ts, weights):
+def add_essay_phrases(table, essay, char_pinyin, ts, weights, sylls):
     """用单字读音给常用词注音，补上词典里缺的短语。"""
     added = 0
     for word, weight in essay.items():
@@ -192,6 +198,33 @@ def add_essay_phrases(table, essay, char_pinyin, ts, weights):
         if bucket.get(word, -1) < weight:
             bucket[word] = weight
             added += 1
+        sylls.setdefault(key, parts)
+    return added
+
+
+def add_particle_phrases(table, sylls, weights):
+    """给常用的两字词生成「词 + 语气词」词条，比如 你好 → 你好呀 / 你好吗。"""
+    particles = [("呀", "ya"), ("啊", "a"), ("吧", "ba"), ("呢", "ne"), ("吗", "ma"), ("哦", "o"), ("哈", "ha")]
+    candidates = []
+    for key, words in table.items():
+        split = sylls.get(key)
+        if not split or len(split) != 2:
+            continue
+        for w, wt in words.items():
+            if len(w) == 2 and wt >= 100000:
+                candidates.append((w, key, split, wt))
+    candidates.sort(key=lambda x: -x[3])
+
+    added = 0
+    for word, key, split, wt in candidates[:1500]:
+        for pchar, psyl in particles:
+            new_key = key + psyl
+            bucket = table.setdefault(new_key, {})
+            new_weight = int(wt * 0.6)
+            if bucket.get(word + pchar, -1) < new_weight:
+                bucket[word + pchar] = new_weight
+                added += 1
+            sylls.setdefault(new_key, split + [psyl])
     return added
 
 
@@ -204,8 +237,8 @@ def main():
         weights[w] = weights.get(w, 0) + v
     char_pinyin = load_char_pinyin()
     ts = load_ts_chars()
-    table = load_rime_dict(weights, ts)
-    added = add_essay_phrases(table, essay, char_pinyin, ts, weights)
+    table, sylls = load_rime_dict(weights, ts)
+    added = add_essay_phrases(table, essay, char_pinyin, ts, weights, sylls)
 
     rows = []
     for key, words in table.items():
@@ -213,15 +246,16 @@ def main():
         top = [w for w, _ in ordered[:MAX_CANDIDATES] if w]
         if not top:
             continue
-        rows.append((ordered[0][1], key, top))
-
+        split = sylls.get(key) or [key]
+        rows.append((ordered[0][1], key, split, top))
     rows.sort(key=lambda r: -r[0])
 
+    # 三列：完整拼音 <TAB> 音节（空格分隔） <TAB> 候选
+    entries = []
     lines = []
-    for best, key, top in rows:
-        if len(lines) >= MAX_LINES:
-            break
-        lines.append(key + "\t" + " ".join(top))
+    for best, key, split, top in rows[:MAX_LINES]:
+        lines.append(key + "\t" + " ".join(split) + "\t" + " ".join(top))
+        entries.append((best, split, top))
 
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
@@ -229,16 +263,79 @@ def main():
     size = os.path.getsize(OUT)
     print(f"luna={len(table)} added={added} lines={len(lines)} size={size/1024:.0f}KB")
 
-    # 简单校验：抽查几个常见词，顺便看看还剩多少繁体字
-    probes = ("nihao", "women", "tamen", "shijie", "xiexie", "zhongguo")
-    index = {}
-    for l in lines:
-        k, v = l.split("\t", 1)
-        index[k] = v.split(" ")
-    trad = set(ts.keys())
-    for p in probes:
-        words = index.get(p, [])
-        print(p, "->", " ".join(words[:5]), "| 含繁体:", any(ch in trad for w in words for ch in w))
+    # ---- 用和 App 一样的逻辑做一次离线自检 ----
+    syll_set = set()
+    for _, split, _ in entries:
+        for s in split:
+            syll_set.add(s)
+
+    def segment(inp):
+        """把输入切成音节片段：能整音节就整音节，否则退化为单字母缩写。"""
+        toks, i = [], 0
+        while i < len(inp):
+            matched = False
+            for l in range(min(6, len(inp) - i), 0, -1):
+                cand = inp[i:i + l]
+                if cand in syll_set:
+                    toks.append(cand)
+                    i += l
+                    matched = True
+                    break
+            if not matched:
+                toks.append(inp[i])
+                i += 1
+        return toks
+
+    PARTICLES = [("呀", "ya"), ("啊", "a"), ("吧", "ba"), ("呢", "ne"), ("吗", "ma"), ("哦", "o"), ("哈", "ha")]
+
+    def particle_of(token):
+        for ch, py in PARTICLES:
+            if py.startswith(token):
+                return ch
+        return None
+
+    def suggest(inp, limit=9):
+        tokens = segment(inp)
+        if not tokens:
+            return []
+        total = len(entries)
+        scored = {}
+        for idx, (weight, syllables, words) in enumerate(entries[:60000]):
+            score = total - idx  # 文件按词频排序，用序号近似权重
+            n, k = len(syllables), len(tokens)
+            if k <= n:
+                if all(syllables[i].startswith(tokens[i]) for i in range(k)):
+                    for w in words:
+                        if scored.get(w, 0) < score:
+                            scored[w] = score
+            else:
+                if not all(syllables[i].startswith(tokens[i]) for i in range(n)):
+                    continue
+                # 单字 + 语气词没意义（打 nih 不该出「你哈」），只给两字以上的词加尾巴
+                if len(words[0]) < 2:
+                    continue
+                extras = tokens[n:]
+                if not extras or len(extras) > 2:
+                    continue
+                suffix = ""
+                ok = True
+                for e in extras:
+                    ch = particle_of(e)
+                    if ch is None:
+                        ok = False
+                        break
+                    suffix += ch
+                if not ok:
+                    continue
+                tail_score = score
+                for w in words[:3]:
+                    if scored.get(w + suffix, 0) < tail_score:
+                        scored[w + suffix] = tail_score
+        ordered = sorted(scored.items(), key=lambda kv: -kv[1])
+        return [w for w, _ in ordered[:limit]]
+
+    for probe in ("nih", "nihy", "nihao", "nihaoa", "nihm", "nihaoma", "zhongg", "wmy", "women", "nhy"):
+        print(probe, "->", " ".join(suggest(probe)))
 
 
 if __name__ == "__main__":

@@ -298,9 +298,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         }
 
         candidates = if (chineseActive) {
-            val exact = PinyinEngine.candidates(service, composing.toString()).distinct()
-            // 精确匹配没有就退化成前缀联想：打个 nih 也能出「你好」
-            if (exact.isNotEmpty()) exact else PinyinEngine.prefixCandidates(service, composing.toString())
+            PinyinEngine.suggest(service, composing.toString())
         } else {
             EnglishEngine.suggest(service, englishWord.toString())
         }
