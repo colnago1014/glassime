@@ -39,6 +39,7 @@ class SettingsActivity : Activity() {
     private lateinit var rowsContainer: LinearLayout
     private lateinit var emptyHint: TextView
     private lateinit var searchBox: EditText
+    private lateinit var scrollView: ScrollView
 
     private val sections = ArrayList<Pair<TextView, MutableList<View>>>()
     private val rowKeywords = HashMap<View, String>()
@@ -120,13 +121,30 @@ class SettingsActivity : Activity() {
 
         buildRows()
 
-        val scrollView = ScrollView(this).apply { addView(rowsContainer) }
+        scrollView = ScrollView(this).apply { addView(rowsContainer) }
         root.addView(
             scrollView,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
         )
         setContentView(root)
+
+        // 从 recreate 前恢复搜索词和滚动位置，不然每次切换开关都会跳回顶部
+        val savedQuery = savedInstanceState?.getString(STATE_QUERY)
+        if (!savedQuery.isNullOrEmpty()) {
+            searchBox.setText(savedQuery)
+            searchBox.setSelection(savedQuery.length)
+        }
+        val savedScroll = savedInstanceState?.getInt(STATE_SCROLL, 0) ?: 0
+        if (savedScroll > 0) {
+            scrollView.post { scrollView.scrollTo(0, savedScroll) }
+        }
         refreshSyncStatus()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_QUERY, searchBox.text?.toString().orEmpty())
+        outState.putInt(STATE_SCROLL, scrollView.scrollY)
     }
 
     // ---------- 构建各分组 ----------
@@ -182,12 +200,20 @@ class SettingsActivity : Activity() {
         ) { value -> prefs.bottomPadDp = value })
 
         val styleNames = arrayOf("微信式：上滑出符号", "Gboard 式：下滑出符号", "关闭滑动符号")
-        addRow("键盘", "上滑 下滑 滑动 符号 字符 数字 gboard 微信 手势 shanghua xiahua huadong fuhao zifu shuzi shoushi", actionRow(
+        var swipeRowRef: View? = null
+        val swipeRow = actionRow(
             "滑动输入符号：${styleNames[prefs.swipeStyle % styleNames.size]}",
         ) {
             prefs.swipeStyle = (prefs.swipeStyle + 1) % styleNames.size
-            recreate()
-        })
+            // 不用 recreate：原地更新文字，页面不会跳回顶部
+            swipeRowRef?.let { setRowText(it, "滑动输入符号：${styleNames[prefs.swipeStyle % styleNames.size]}") }
+        }
+        swipeRowRef = swipeRow
+        addRow(
+            "键盘",
+            "上滑 下滑 滑动 符号 字符 数字 gboard 微信 手势 shanghua xiahua huadong fuhao zifu shuzi shoushi",
+            swipeRow,
+        )
 
         addRow(
             "剪贴板",
@@ -215,12 +241,14 @@ class SettingsActivity : Activity() {
         addRow("跨设备剪贴板", "设备名 名称 同步 名字 shebeiming mingcheng", fieldRow("设备名", prefs.deviceName) { value ->
             if (value.isNotEmpty()) prefs.deviceName = value
         })
-        addRow("跨设备剪贴板", "口令 密码 配对 pass kouling mima peidui", fieldRow("配对口令（两端一致）", prefs.syncPassphrase) { value ->
+        val passRow = fieldRow("配对口令（两端一致）", prefs.syncPassphrase) { value ->
             if (value.isNotEmpty()) prefs.syncPassphrase = value
-        })
+        }
+        addRow("跨设备剪贴板", "口令 密码 配对 pass kouling mima peidui", passRow)
         addRow("跨设备剪贴板", "随机 口令 密码 生成 suiji kouling mima", actionRow("换一个随机口令") {
             prefs.syncPassphrase = ""
-            recreate()
+            // 原地清空输入框，不重建页面
+            passRow.findViewWithTag<EditText>(TAG_FIELD_PASSPHRASE)?.setText("")
         })
         addRow("跨设备剪贴板", "自动粘贴 剪贴板 覆盖 autopaste zidong zhanie", switchRow(
             "收到后直接写入系统剪贴板", "关掉就只进历史，不覆盖你当前剪贴板", prefs.syncAutoPaste,
@@ -367,6 +395,8 @@ class SettingsActivity : Activity() {
             setTextColor(colorTitle)
             background = rounded(colorInput, 12f)
             setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+            // 方便随机口令那里原地清空，不用重建页面
+            if (label == "配对口令（两端一致）") tag = TAG_FIELD_PASSPHRASE
             setOnFocusChangeListener { _, hasFocus ->
                 if (!hasFocus) onCommit(text.toString().trim())
             }
@@ -432,5 +462,16 @@ class SettingsActivity : Activity() {
     private fun stopSync() {
         val intent = Intent(this, SyncService::class.java).setAction(SyncService.ACTION_STOP)
         startService(intent)
+    }
+
+    /** 原地改一行左侧的标题（不重建页面）。 */
+    private fun setRowText(row: View, text: String) {
+        ((row as? LinearLayout)?.getChildAt(0) as? TextView)?.text = text
+    }
+
+    companion object {
+        private const val STATE_QUERY = "settings_query"
+        private const val STATE_SCROLL = "settings_scroll"
+        private const val TAG_FIELD_PASSPHRASE = "field_passphrase"
     }
 }
