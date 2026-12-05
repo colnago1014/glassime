@@ -136,9 +136,13 @@ def load_phrases(ts):
 
 
 def load_luna(ts):
-    """Rime luna 词典：词 -> [音节...]（无声调）。"""
+    """Rime luna 词典：词 -> [音节...]。
+
+    同一个词可能有多条读音（如「我 e 0%」「我 wo 100%」），
+    要按第三列的权重挑最高的那条，不能直接用第一行。
+    """
     path = os.path.join(DICT, "luna_pinyin.dict.yaml")
-    table = {}
+    best = {}
     started = False
     with open(path, encoding="utf-8") as f:
         for line in f:
@@ -160,9 +164,19 @@ def load_luna(ts):
                 continue
             split = [normalize(p) for p in pinyin.replace("'", " ").split(" ") if p.strip()]
             split = [p for p in split if p and p.isascii()]
-            if split:
-                table.setdefault(w, split)
-    return table
+            if not split:
+                continue
+            weight = 0
+            if len(parts) >= 3:
+                raw = parts[2].strip().rstrip("%")
+                try:
+                    weight = int(raw)
+                except ValueError:
+                    weight = 0
+            old = best.get(w)
+            if old is None or weight > old[0]:
+                best[w] = (weight, split)
+    return {w: split for w, (_, split) in best.items()}
 
 
 def load_char_pinyin():

@@ -132,6 +132,19 @@ $zip = [System.IO.Compression.ZipFile]::Open($unaligned, "Update")
 try {
     $null = [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
         $zip, $dexPath, "classes.dex", [System.IO.Compression.CompressionLevel]::Optimal)
+    # 原生库（librime_jni.so）直接塞进 lib/<abi>/
+    $jniRoot = Join-Path $SrcDir "jniLibs"
+    if (Test-Path $jniRoot) {
+        Get-ChildItem $jniRoot -Directory | ForEach-Object {
+            $abi = $_.Name
+            Get-ChildItem $_.FullName -Filter *.so | ForEach-Object {
+                $entryName = "lib/$abi/$($_.Name)"
+                $null = [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                    $zip, $_.FullName, $entryName, [System.IO.Compression.CompressionLevel]::NoCompression)
+                Write-Host "      + $entryName"
+            }
+        }
+    }
 } finally {
     $zip.Dispose()
 }

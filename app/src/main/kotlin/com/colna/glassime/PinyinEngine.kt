@@ -23,6 +23,12 @@ object PinyinEngine {
         val score: Int,
     )
 
+    private class Node(val text: String, val score: Int)
+
+    /** 每个词的代价：用词频量级做惩罚，词数越多总代价越高，避免「共死」压过「公司」。 */
+    private val wordPenalty = 9000
+    private val beam = 8
+
     private val particles = listOf(
         "呀" to "ya", "啊" to "a", "吧" to "ba",
         "呢" to "ne", "吗" to "ma", "哦" to "o", "哈" to "ha",
@@ -33,6 +39,9 @@ object PinyinEngine {
 
     @Volatile
     private var syllables: Set<String>? = null
+
+    @Volatile
+    private var byFirst: Map<String, List<Entry>>? = null
 
     @Volatile
     private var loading = false
@@ -57,6 +66,67 @@ object PinyinEngine {
         val tokens = segment(input, sylSet)
         if (tokens.isEmpty()) return emptyList()
 
+        // 长拼音先做整句切词（「woyaoqugongsi」→「我要去公司」）
+        if (tokens.size >= 2) {
+            val sentences = sentenceCandidates(tokens, limit)
+            if (sentences.isNotEmpty()) {
+                val extra = wordCandidates(tokens, limit)
+                return (sentences + extra).distinct().take(limit)
+            }
+        }
+        return wordCandidates(tokens, limit)
+    }
+
+    /** 整句切词：在音节序列上做 beam search，取总代价最低的几种切法。 */
+    private fun sentenceCandidates(tokens: List<String>, limit: Int): List<String> {
+        val index = byFirst ?: return emptyList()
+        val k = tokens.size
+        val best = Array(k + 1) { ArrayList<Node>() }
+        best[0].add(Node("", 0))
+
+        for (i in 0 until k) {
+            if (best[i].isEmpty()) continue
+            val entries = index[tokens[i]] ?: continue
+            for (entry in entries) {
+                val n = entry.syllables.size
+                if (i + n > k) continue
+                var ok = true
+                for (j in 1 until n) {
+                    if (tokens[i + j] != entry.syllables[j]) {
+                        ok = false
+                        break
+                    }
+                }
+                if (!ok) continue
+                // 最后一个音节可以只打了前缀
+                if (i + n == k && !entry.syllables[n - 1].startsWith(tokens[k - 1])) continue
+                val add = entry.score - wordPenalty
+                val target = best[i + n]
+                for (node in best[i]) {
+                    target.add(Node(node.text + entry.word, node.score + add))
+                }
+                target.sortByDescending { it.score }
+                while (target.size > beam) {
+                    target.removeAt(target.size - 1)
+                }
+            }
+        }
+
+        if (best[k].isEmpty()) return emptyList()
+        val out = ArrayList<String>(limit)
+        val seen = HashSet<String>()
+        for (node in best[k]) {
+            if (seen.add(node.text)) {
+                out.add(node.text)
+                if (out.size >= limit) break
+            }
+        }
+        return out
+    }
+
+    /** 单词级候选：短输入、或者整句切不出来时用。 */
+    private fun wordCandidates(tokens: List<String>, limit: Int): List<String> {
+        val list = entries ?: return emptyList()
         val scored = HashMap<String, Int>(32)
         val scan = minOf(list.size, MAX_SCAN)
         for (i in 0 until scan) {
@@ -169,6 +239,11 @@ object PinyinEngine {
                 }
                 entries = list
                 syllables = sylSet
+                val index = HashMap<String, MutableList<Entry>>(1024)
+                for (e in list) {
+                    index.getOrPut(e.syllables[0]) { ArrayList() }.add(e)
+                }
+                byFirst = index
                 android.util.Log.d(
                     "GlassIME",
                     "pinyin dict loaded ${list.size} in ${System.currentTimeMillis() - started}ms",

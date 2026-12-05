@@ -87,6 +87,20 @@ class GlassImeService : InputMethodService() {
         currentInputConnection?.commitText(text, 1)
     }
 
+    /** 把正在拼的字放到输入框里（带下划线的组合文本），让用户看得到打了什么。 */
+    fun setComposingText(text: String) {
+        val connection = currentInputConnection ?: return
+        if (text.isEmpty()) {
+            connection.finishComposingText()
+        } else {
+            connection.setComposingText(text, 1)
+        }
+    }
+
+    fun finishComposing() {
+        currentInputConnection?.finishComposingText()
+    }
+
     fun backspace() {
         val connection = currentInputConnection ?: return
         val selected = connection.getSelectedText(0)

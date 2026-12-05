@@ -65,6 +65,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
                         }
                         if (text.length == 1 && text[0].isLetter()) {
                             composing.append(text.lowercase())
+                            service.setComposingText(composing.toString())
                             refreshCandidates()
                             return
                         }
@@ -90,6 +91,11 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
                     if (service.prefs.chineseMode) {
                         if (composing.isNotEmpty()) {
                             composing.deleteCharAt(composing.length - 1)
+                            if (composing.isEmpty()) {
+                                service.finishComposing()
+                            } else {
+                                service.setComposingText(composing.toString())
+                            }
                             refreshCandidates()
                             return
                         }
@@ -280,6 +286,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         val raw = composing.toString()
         if (raw.isEmpty()) return
         val word = candidates.firstOrNull() ?: raw
+        service.finishComposing()
         service.commitText(word)
         composing.clear()
         refreshCandidates()
@@ -313,6 +320,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
             val primary = index == 0
             candidateRow.addView(candidateChip(word, primary) {
                 if (chineseActive) {
+                    service.finishComposing()
                     service.commitText(word)
                     composing.clear()
                     refreshCandidates()
