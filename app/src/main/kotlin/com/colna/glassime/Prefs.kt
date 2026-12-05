@@ -51,10 +51,10 @@ class Prefs(context: Context) {
         get() = sp.getInt("bottom_pad", 12)
         set(value) = sp.edit().putInt("bottom_pad", value).apply()
 
-    /** 字母键上下滑的符号方案：0 数字↑标点↓ / 1 标点↑数字↓ / 2 括号↑数学↓ */
-    var swipePreset: Int
-        get() = sp.getInt("swipe_preset", 0)
-        set(value) = sp.edit().putInt("swipe_preset", value).apply()
+    /** 字母键滑动符号方向：0 微信式（上滑出符号）/ 1 Gboard 式（下滑出符号）/ 2 关闭 */
+    var swipeStyle: Int
+        get() = sp.getInt("swipe_style", 0)
+        set(value) = sp.edit().putInt("swipe_style", value).apply()
 
     var syncEnabled: Boolean
         get() = sp.getBoolean("sync_enabled", false)

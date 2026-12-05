@@ -105,58 +105,36 @@ class KeySurface(context: Context) : View(context) {
     private val swipeThreshold = dp(26f)
 
     // 三个符号层：数字、标点、括号、数学符号，每层覆盖 26 个字母键
-    private fun layerOf(rows: List<String>): Map<Char, String> {
-        val out = HashMap<Char, String>(32)
+    /**
+     * 滑动符号表：26 个字母各对应一个互不重复的符号。
+     * q-p 是数字 1-0，a-l 是常用符号，z-m 是括号和斜杠。
+     */
+    private val symbolLayer: Map<Char, String> = buildMap {
         val letters = "qwertyuiopasdfghjklzxcvbnm"
-        var index = 0
-        for (row in rows) {
-            for (ch in row) {
-                if (index < letters.length) {
-                    out[letters[index]] = ch.toString()
-                    index++
-                }
-            }
+        val symbols = "1234567890@#$%&*-+=()[]{}/"
+        letters.forEachIndexed { index, ch ->
+            if (index < symbols.length) put(ch, symbols[index].toString())
         }
-        return out
     }
 
-    private val digitLayer = layerOf(
-        listOf("1234567890", "+-*/=()[]%", "&#@!~<"),
-    )
-    private val punctLayer = layerOf(
-        listOf("@#$%&-+=()", ",.?!'\":;/", "{}|\\[]~"),
-    )
-    private val bracketLayer = layerOf(
-        listOf("()[]{}《》<>", "「」『』【】…—", "~`|\\_^"),
-    )
-    private val mathLayer = layerOf(
-        listOf("+-*/=<>%^×", "÷≈≠≤≥±∞°§", "√∑π∫µ"),
-    )
+    /** 滑动符号方向：0 = 微信式（上滑出符号）/ 1 = Gboard 式（下滑出符号）/ 2 = 关闭 */
+    private var swipeStyle = 0
 
-    /** 上滑/下滑符号方案：0 数字↑标点↓ / 1 标点↑数字↓ / 2 括号↑数学↓ */
-    private var swipePreset = 0
-
-    fun setSwipePreset(preset: Int) {
-        if (preset != swipePreset) {
-            swipePreset = preset
+    fun setSwipeStyle(style: Int) {
+        if (style != swipeStyle) {
+            swipeStyle = style
             invalidate()
         }
     }
 
     private fun altSymbol(key: Key, direction: Int): String? {
+        if (swipeStyle == 2) return null
         if (key.type != Key.T_CHAR) return null
+        // 只认配置的那个方向：上滑式就上滑，Gboard 式就下滑
+        val wanted = if (swipeStyle == 0) 1 else 2
+        if (direction != wanted) return null
         val ch = key.value?.lowercase()?.firstOrNull() ?: return null
-        val up = when (swipePreset) {
-            1 -> punctLayer
-            2 -> bracketLayer
-            else -> digitLayer
-        }
-        val down = when (swipePreset) {
-            1 -> digitLayer
-            2 -> mathLayer
-            else -> punctLayer
-        }
-        return if (direction == 1) up[ch] else down[ch]
+        return symbolLayer[ch]
     }
 
     private val variants: Map<Char, List<String>> = mapOf(
@@ -462,17 +440,23 @@ class KeySurface(context: Context) : View(context) {
         val baseline = rect.centerY() - (labelPaint.ascent() + labelPaint.descent()) / 2f
         canvas.drawText(label, rect.centerX(), baseline, labelPaint)
 
-        // 字母键上/下角提示：上滑、下滑会出什么符号
-        if (mode == KeyboardLayout.MODE_LETTERS && key.type == Key.T_CHAR &&
+        // 字母键上/下角提示：按当前方案显示滑动会出什么符号
+        if (mode == KeyboardLayout.MODE_LETTERS && key.type == Key.T_CHAR && swipeStyle != 2 &&
             key.value?.firstOrNull()?.isLetter() == true
         ) {
-            val up = altSymbol(key, 1)
-            val down = altSymbol(key, 2)
-            hintPaint.color = if (dark) 0x80FFFFFF.toInt() else 0x8A000000.toInt()
-            hintPaint.textSize = minOf(rect.height() * 0.21f, rect.width() * 0.28f).coerceAtLeast(dp(8f))
-            val padY = rect.height() * 0.11f
-            up?.let { canvas.drawText(it, rect.centerX(), rect.top + padY - hintPaint.ascent(), hintPaint) }
-            down?.let { canvas.drawText(it, rect.centerX(), rect.bottom - padY - hintPaint.descent(), hintPaint) }
+            val upStyle = swipeStyle == 0
+            val symbol = altSymbol(key, if (upStyle) 1 else 2)
+            if (symbol != null) {
+                hintPaint.color = if (dark) 0x80FFFFFF.toInt() else 0x8A000000.toInt()
+                hintPaint.textSize = minOf(rect.height() * 0.21f, rect.width() * 0.28f).coerceAtLeast(dp(8f))
+                val padY = rect.height() * 0.11f
+                val baseline = if (upStyle) {
+                    rect.top + padY - hintPaint.ascent()
+                } else {
+                    rect.bottom - padY - hintPaint.descent()
+                }
+                canvas.drawText(symbol, rect.centerX(), baseline, hintPaint)
+            }
         }
 
         if (key.type == Key.T_SHIFT && shiftState == 2) {
@@ -585,11 +569,12 @@ class KeySurface(context: Context) : View(context) {
                     return true
                 }
                 // 上滑/下滑出符号：竖直位移够大且明显比横向大就锁住这颗键
-                if (pressed < keys.size && keys[pressed].type == Key.T_CHAR) {
+                if (pressed < keys.size && keys[pressed].type == Key.T_CHAR && swipeStyle != 2) {
                     val dx = event.x - downX
                     val dy = event.y - downY
-                    if (Math.abs(dy) > swipeThreshold && Math.abs(dy) > Math.abs(dx) * 1.1f) {
-                        val dir = if (dy < 0) 1 else 2
+                    val wanted = if (swipeStyle == 0) 1 else 2
+                    val dir = if (dy < 0) 1 else 2
+                    if (dir == wanted && Math.abs(dy) > swipeThreshold && Math.abs(dy) > Math.abs(dx) * 1.1f) {
                         if (dir != swipeDir) {
                             swipeDir = dir
                             handler.removeCallbacks(longPressRunnable)

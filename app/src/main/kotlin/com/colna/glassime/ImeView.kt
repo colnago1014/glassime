@@ -272,7 +272,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         updateLangButton()
         refreshCandidates()
         PinyinEngine.warmUp(service)
-        surface.setSwipePreset(service.prefs.swipePreset)
+        surface.setSwipeStyle(service.prefs.swipeStyle)
         // Rime 首次启动要复制数据 + 部署词库，放后台；就绪后自动生效
         if (!RimeEngine.isReady()) {
             Thread {
