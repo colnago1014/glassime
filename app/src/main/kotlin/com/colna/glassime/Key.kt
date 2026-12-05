@@ -22,6 +22,9 @@ class Key(
         /** 语音/输入法组合键：点一下切中英，长按切系统输入法。 */
         const val T_LANGIME = 10
 
+        /** 打开可滑动的符号面板。 */
+        const val T_SYMBOL = 11
+
         @JvmStatic
         fun ch(value: String, weight: Float = 1f) = Key(T_CHAR, value, value, weight)
 

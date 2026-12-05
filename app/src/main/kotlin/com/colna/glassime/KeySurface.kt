@@ -36,6 +36,9 @@ class KeySurface(context: Context) : View(context) {
         /** 弹系统输入法选择器。 */
         fun onSwitchIme()
 
+        /** 打开可滑动的符号面板。 */
+        fun onSymbols()
+
         /** 空格左右滑动时移动光标，正负表示方向。 */
         fun onCursorMove(steps: Int)
 
@@ -82,6 +85,7 @@ class KeySurface(context: Context) : View(context) {
     private var lastShiftTap = 0L
     private var lastLoggedW = -1
     private var lastLoggedH = -1
+    private var lastLoggedMode = -1
     private var dark = false
     private var glass = true
     private var accent = 0xFF3B70E8.toInt()
@@ -229,8 +233,7 @@ class KeySurface(context: Context) : View(context) {
         val rows = KeyboardLayout.rows(mode, shiftState != 0)
         val rowCount = rows.size
 
-        // 数字页做成居中的一块，别在平板上摊得太开
-        val sidePad = if (mode == KeyboardLayout.MODE_NUMBERS) w * 0.18f else dp(6f)
+        val sidePad = dp(6f)
         val hGap = dp(4f)
         val vGap = dp(8f)
         val rowHeight = (h - vGap * (rowCount - 1)) / rowCount
@@ -248,9 +251,10 @@ class KeySurface(context: Context) : View(context) {
             }
             y += rowHeight + vGap
         }
-        if (w != lastLoggedW || h != lastLoggedH) {
+        if (w != lastLoggedW || h != lastLoggedH || mode != lastLoggedMode) {
             lastLoggedW = w
             lastLoggedH = h
+            lastLoggedMode = mode
             val sb = StringBuilder()
             for (i in rects.indices) {
                 val k = keys[i]
@@ -365,7 +369,7 @@ class KeySurface(context: Context) : View(context) {
 
     private fun isModifierKey(key: Key): Boolean = when (key.type) {
         Key.T_SHIFT, Key.T_BACKSPACE, Key.T_MODE, Key.T_SETTINGS, Key.T_CLIPBOARD, Key.T_HIDE,
-        Key.T_EMOJI, Key.T_LANGIME -> true
+        Key.T_EMOJI, Key.T_LANGIME, Key.T_SYMBOL -> true
         else -> false
     }
 
@@ -738,6 +742,7 @@ class KeySurface(context: Context) : View(context) {
             Key.T_SETTINGS -> listener.onSettings()
             Key.T_EMOJI -> listener.onEmoji()
             Key.T_LANGIME -> if (!longPressConsumed) listener.onLanguage()
+            Key.T_SYMBOL -> listener.onSymbols()
             Key.T_HIDE -> listener.onHide()
         }
     }

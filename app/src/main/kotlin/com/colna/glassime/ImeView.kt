@@ -26,6 +26,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
     private val panel: ClipboardPanel
     private val emojiPanel: EmojiPanel
     private val langButton: TextView
+    private val symbolPanel: SymbolPanel
     private val candidateScroll: android.widget.HorizontalScrollView
     private val candidateRow: android.widget.LinearLayout
 
@@ -189,11 +190,13 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
                 override fun onHide() = service.requestHideSelf(0)
                 override fun onClipboard() {
                     emojiPanel.hide()
+                    symbolPanel.hide()
                     panel.toggle(service.clips.items())
                 }
                 override fun onSettings() = service.openSettings()
                 override fun onEmoji() {
                     panel.hide()
+                    symbolPanel.hide()
                     emojiPanel.toggle()
                 }
 
@@ -201,6 +204,12 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
                 override fun onLanguage() = toggleLanguage()
 
                 override fun onSwitchIme() = service.showImePicker()
+
+                override fun onSymbols() {
+                    panel.hide()
+                    emojiPanel.hide()
+                    symbolPanel.toggle()
+                }
 
                 override fun onCursorMove(steps: Int) = service.moveCursor(steps)
                 override fun onFeedback(strength: Int) = service.feedback(this@ImeView, strength)
@@ -247,6 +256,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
 
         panel = ClipboardPanel(service)
         emojiPanel = EmojiPanel(service)
+        symbolPanel = SymbolPanel(service)
 
         surface.onPressVisualChanged = { invalidate() }
 
@@ -257,6 +267,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         addView(gear)
         addView(panel)
         addView(emojiPanel)
+        addView(symbolPanel)
     }
 
     fun onShow() {
@@ -269,6 +280,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         accentColor = Theme.accent(service, service.prefs)
         surface.setAccent(accentColor)
         emojiPanel.setDark(dark)
+        symbolPanel.setDark(dark)
         applyColors()
         service.clips.addListener(clipListener)
         refreshClipPill()
@@ -630,6 +642,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         )
         panel.measure(exactlyW, exactlyH)
         emojiPanel.measure(exactlyW, exactlyH)
+        symbolPanel.measure(exactlyW, exactlyH)
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -648,6 +661,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         surface.layout(0, barH, width, height - bottomGap - bottomPad)
         panel.layout(0, 0, width, height)
         emojiPanel.layout(0, 0, width, height)
+        symbolPanel.layout(0, 0, width, height)
     }
 
     override fun generateDefaultLayoutParams(): LayoutParams =
@@ -666,6 +680,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
             dark = nowDark
             surface.setDark(dark)
             emojiPanel.setDark(dark)
+        symbolPanel.setDark(dark)
             applyColors()
         }
         super.dispatchDraw(canvas)
