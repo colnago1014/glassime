@@ -63,7 +63,7 @@ class KeySurface(context: Context) : View(context) {
 
     var listener: Listener? = null
 
-    private var symbolsMode = false
+    private var mode = KeyboardLayout.MODE_LETTERS
     private var shiftState = 0 // 0 关闭 / 1 单击大写 / 2 锁定大写
     private var pressed = -1
     private var longPressConsumed = false
@@ -99,29 +99,59 @@ class KeySurface(context: Context) : View(context) {
     private var swipeDir = 0 // 0 无 / 1 上滑 / 2 下滑
     private val swipeThreshold = dp(26f)
 
-    /** 每颗字母键上滑、下滑对应的符号。 */
-    private val altUp: Map<Char, String> = mapOf(
-        'q' to "1", 'w' to "2", 'e' to "3", 'r' to "4", 't' to "5",
-        'y' to "6", 'u' to "7", 'i' to "8", 'o' to "9", 'p' to "0",
-        'a' to "!", 's' to "?", 'd' to ":", 'f' to "'", 'g' to "/",
-        'h' to "*", 'j' to "^", 'k' to "<", 'l' to "[",
-        'z' to "{", 'x' to "}", 'c' to "(", 'v' to "[", 'b' to ";",
-        'n' to "\"", 'm' to "?",
+    // 三个符号层：数字、标点、括号、数学符号，每层覆盖 26 个字母键
+    private fun layerOf(rows: List<String>): Map<Char, String> {
+        val out = HashMap<Char, String>(32)
+        val letters = "qwertyuiopasdfghjklzxcvbnm"
+        var index = 0
+        for (row in rows) {
+            for (ch in row) {
+                if (index < letters.length) {
+                    out[letters[index]] = ch.toString()
+                    index++
+                }
+            }
+        }
+        return out
+    }
+
+    private val digitLayer = layerOf(
+        listOf("1234567890", "+-*/=()[]%", "&#@!~<"),
+    )
+    private val punctLayer = layerOf(
+        listOf("@#$%&-+=()", ",.?!'\":;/", "{}|\\[]~"),
+    )
+    private val bracketLayer = layerOf(
+        listOf("()[]{}《》<>", "「」『』【】…—", "~`|\\_^"),
+    )
+    private val mathLayer = layerOf(
+        listOf("+-*/=<>%^×", "÷≈≠≤≥±∞°§", "√∑π∫µ"),
     )
 
-    private val altDown: Map<Char, String> = mapOf(
-        'q' to "@", 'w' to "#", 'e' to "$", 'r' to "%", 't' to "&",
-        'y' to "-", 'u' to "+", 'i' to "=", 'o' to "(", 'p' to ")",
-        'a' to ",", 's' to ".", 'd' to ";", 'f' to "\"", 'g' to "\\",
-        'h' to "~", 'j' to "`", 'k' to ">", 'l' to "]",
-        'z' to "|", 'x' to "_", 'c' to ")", 'v' to "]", 'b' to ":",
-        'n' to "'", 'm' to "!",
-    )
+    /** 上滑/下滑符号方案：0 数字↑标点↓ / 1 标点↑数字↓ / 2 括号↑数学↓ */
+    private var swipePreset = 0
+
+    fun setSwipePreset(preset: Int) {
+        if (preset != swipePreset) {
+            swipePreset = preset
+            invalidate()
+        }
+    }
 
     private fun altSymbol(key: Key, direction: Int): String? {
         if (key.type != Key.T_CHAR) return null
         val ch = key.value?.lowercase()?.firstOrNull() ?: return null
-        return if (direction == 1) altUp[ch] else altDown[ch]
+        val up = when (swipePreset) {
+            1 -> punctLayer
+            2 -> bracketLayer
+            else -> digitLayer
+        }
+        val down = when (swipePreset) {
+            1 -> digitLayer
+            2 -> mathLayer
+            else -> punctLayer
+        }
+        return if (direction == 1) up[ch] else down[ch]
     }
 
     private val variants: Map<Char, List<String>> = mapOf(
@@ -198,7 +228,7 @@ class KeySurface(context: Context) : View(context) {
         keys.clear()
         rects.clear()
 
-        val rows = KeyboardLayout.rows(symbolsMode, shiftState != 0)
+        val rows = KeyboardLayout.rows(mode, shiftState != 0)
         val rowCount = rows.size
 
         val sidePad = dp(6f)
@@ -658,7 +688,11 @@ class KeySurface(context: Context) : View(context) {
             Key.T_ENTER -> listener.onEnter()
             Key.T_SPACE -> listener.onText(" ")
             Key.T_MODE -> {
-                symbolsMode = !symbolsMode
+                mode = when (key.value) {
+                    "n" -> KeyboardLayout.MODE_NUMBERS
+                    "s" -> KeyboardLayout.MODE_SYMBOLS
+                    else -> KeyboardLayout.MODE_LETTERS
+                }
                 shiftState = 0
                 rebuildLabels()
             }

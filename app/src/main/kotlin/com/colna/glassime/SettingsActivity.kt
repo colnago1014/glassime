@@ -166,6 +166,13 @@ class SettingsActivity : Activity() {
         }
         root.addView(padSeek)
 
+        root.addView(section("按键手势"))
+        val presetNames = arrayOf("数字上滑 / 标点下滑", "标点上滑 / 数字下滑", "括号上滑 / 数学符号下滑")
+        root.addView(button("字母键滑动符号：${presetNames[prefs.swipePreset % presetNames.size]}（点一下切换）") {
+            prefs.swipePreset = (prefs.swipePreset + 1) % presetNames.size
+            recreate()
+        })
+
         root.addView(section("剪贴板"))
         val clipNote = TextView(this).apply {
             text = "键盘顶部那条就是最近一条剪贴板，点一下直接粘贴，长按翻历史。"

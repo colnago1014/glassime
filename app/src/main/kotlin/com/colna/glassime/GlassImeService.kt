@@ -114,6 +114,17 @@ class GlassImeService : InputMethodService() {
         connection.commitText(text, 1)
     }
 
+    /** 光标左右移动：成对符号上屏后把光标挪到中间用。负数向左。 */
+    fun moveCursorBy(delta: Int) {
+        if (delta == 0) return
+        val connection = currentInputConnection ?: return
+        val key = if (delta < 0) android.view.KeyEvent.KEYCODE_DPAD_LEFT else android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+        repeat(Math.abs(delta)) {
+            connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, key))
+            connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, key))
+        }
+    }
+
     fun backspace() {
         val connection = currentInputConnection ?: return
         val selected = connection.getSelectedText(0)
@@ -152,6 +163,13 @@ class GlassImeService : InputMethodService() {
         val connection = currentInputConnection ?: return ""
         val surrounding = connection.getSurroundingText(max, 0, 0)?.text?.toString() ?: return ""
         return if (surrounding.length > max) surrounding.substring(surrounding.length - max) else surrounding
+    }
+
+    /** 光标后最多 max 个字符，用于判断收符号是否已经存在。 */
+    fun textAfterCursor(max: Int): String {
+        val connection = currentInputConnection ?: return ""
+        val surrounding = connection.getSurroundingText(0, max, 0)?.text?.toString() ?: return ""
+        return if (surrounding.length > max) surrounding.substring(0, max) else surrounding
     }
 
     fun deleteBefore(count: Int) {

@@ -23,7 +23,7 @@ class Key(
         fun ch(value: String, weight: Float = 1f) = Key(T_CHAR, value, value, weight)
 
         @JvmStatic
-        fun special(type: Int, label: String, weight: Float = 1.5f) =
-            Key(type, label, null, weight)
+        fun special(type: Int, label: String, weight: Float = 1.5f, value: String? = null) =
+            Key(type, label, value, weight)
     }
 }

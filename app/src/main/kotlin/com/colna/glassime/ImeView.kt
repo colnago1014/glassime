@@ -35,6 +35,28 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
 
     // 英文模式：双空格句号计时
     private var lastSpaceAt = 0L
+
+    /** 会成对出现的符号：打左边那个，自动补右边并把光标停在中间。 */
+    private val pairedSymbols: Map<String, Pair<String, String>> = mapOf(
+        "\"" to ("\u201C" to "\u201D"),
+        "'" to ("\u2018" to "\u2019"),
+        "(" to ("(" to ")"),
+        "[" to ("[" to "]"),
+        "{" to ("{" to "}"),
+        "（" to ("（" to "）"),
+        "【" to ("【" to "】"),
+        "《" to ("《" to "》"),
+        "〈" to ("〈" to "〉"),
+        "「" to ("「" to "」"),
+        "『" to ("『" to "』"),
+    )
+
+    /** 收符号 → 对应的开符号，用于「光标已在中间时补收尾」。 */
+    private val closingParents: Map<String, String> = mapOf(
+        ")" to "(", "]" to "[", "}" to "{",
+        "）" to "（", "】" to "【", "》" to "《", "〉" to "〈",
+        "」" to "「", "』" to "『", "\u201D" to "\u201C", "\u2019" to "\u2018",
+    )
     // 尺寸/候选变化日志去重
     private var lastLoggedDp = -1
     private var lastLoggedH = -1
@@ -80,9 +102,9 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
                             refreshCandidates()
                             return
                         }
-                        // 标点之类：先把拼音串上屏，再输入标点
+                        // 标点之类：先把拼音串上屏，再输入标点（成对符号自动补全并停在中间）
                         if (composing.isNotEmpty()) commitComposition()
-                        service.commitText(text)
+                        if (!commitPaired(text)) service.commitText(text)
                         return
                     }
 
@@ -109,6 +131,11 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
                         return
                     }
                     englishWord.clear()
+                    // 成对符号先处理：不加尾随空格，也不触发自动大写
+                    if (commitPaired(text)) {
+                        refreshCandidates()
+                        return
+                    }
                     if (text in ".!?…") {
                         // 句尾标点：标点 + 空格 + 自动大写
                         service.commitText("$text ")
@@ -245,6 +272,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         updateLangButton()
         refreshCandidates()
         PinyinEngine.warmUp(service)
+        surface.setSwipePreset(service.prefs.swipePreset)
         // Rime 首次启动要复制数据 + 部署词库，放后台；就绪后自动生效
         if (!RimeEngine.isReady()) {
             Thread {
@@ -422,11 +450,34 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
                 syncRimeState()
             }
             else -> {
-                // 标点：先把当前候选上屏，再输入标点
+                // 标点：先把当前候选上屏，再输入标点（成对符号自动补全并停在中间）
                 if (RimeEngine.rawInput().isNotEmpty()) commitRimeText()
-                service.commitText(text)
+                if (!commitPaired(text)) service.commitText(text)
             }
         }
+    }
+
+    /** 成对符号：'(' → '()'，上屏后光标停在中间；引号连按两次补收尾。 */
+    private fun commitPaired(text: String): Boolean {
+        val pair = pairedSymbols[text]
+        if (pair != null) {
+            val (open, close) = pair
+            // 光标正好在「开符号 + 收符号」中间，再打收符号就跳过去，不重复插
+            if (service.textBeforeCursor(1) == open && service.textAfterCursor(1) == close) {
+                service.moveCursorBy(1)
+                return true
+            }
+            service.commitText(open + close)
+            service.moveCursorBy(-1)
+            return true
+        }
+        val open = closingParents[text] ?: return false
+        if (service.textBeforeCursor(1) == open) {
+            // 前面已经是开符号（光标在中间），补上收符号
+            service.commitText(text)
+            return true
+        }
+        return false
     }
 
     /** 把 Rime 的组合状态同步到输入框和候选栏。 */
