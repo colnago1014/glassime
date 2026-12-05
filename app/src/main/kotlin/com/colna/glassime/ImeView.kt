@@ -33,6 +33,13 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
     private val englishWord = StringBuilder()
     private var candidates: List<String> = emptyList()
 
+    // 英文模式：双空格句号计时
+    private var lastSpaceAt = 0L
+    // 尺寸/候选变化日志去重
+    private var lastLoggedDp = -1
+    private var lastLoggedH = -1
+    private var lastLoggedCands = ""
+
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -86,8 +93,32 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
                         refreshCandidates()
                         return
                     }
+                    if (text == " ") {
+                        // 双空格 → 「句号 + 空格」，并自动大写下一个字母
+                        val now = android.os.SystemClock.uptimeMillis()
+                        if (now - lastSpaceAt < 700L && service.textBeforeCursor(1) == " ") {
+                            service.backspace()
+                            service.commitText(". ")
+                            surface.setShiftOnce()
+                        } else {
+                            service.commitText(" ")
+                        }
+                        lastSpaceAt = now
+                        englishWord.clear()
+                        refreshCandidates()
+                        return
+                    }
                     englishWord.clear()
-                    service.commitText(text)
+                    if (text in ".!?…") {
+                        // 句尾标点：标点 + 空格 + 自动大写
+                        service.commitText("$text ")
+                        surface.setShiftOnce()
+                    } else if (text in ",;:，；：") {
+                        // 其他标点：标点 + 空格，不大写
+                        service.commitText("$text ")
+                    } else {
+                        service.commitText(text)
+                    }
                     refreshCandidates()
                 }
 
@@ -295,6 +326,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
             service.clearComposing()
         }
         service.prefs.chineseMode = !service.prefs.chineseMode
+        android.util.Log.d("GlassIME", "lang toggled -> chineseMode=${service.prefs.chineseMode}")
         composing.clear()
         englishWord.clear()
         refreshCandidates()
@@ -338,7 +370,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         }
 
         candidates = when {
-            chineseActive && rimeReady -> RimeEngine.candidates(LIMIT_CANDIDATES)
+            chineseActive && rimeReady -> RimeEngine.candidates(30)
             chineseActive -> PinyinEngine.suggest(service, composing.toString())
             else -> EnglishEngine.suggest(service, englishWord.toString())
         }
@@ -346,15 +378,20 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         if (candidates.isEmpty()) {
             if (chineseActive) {
                 val fallback = if (rimeReady) RimeEngine.rawInput() else composing.toString()
-                candidateRow.addView(candidateChip(fallback, primary = false) {
+                candidateRow.addView(candidateChip(fallback, primary = false, number = 0) {
                     if (rimeReady) commitRimeText() else commitComposition()
                 })
             }
             return
         }
+        val candKey = candidates.joinToString("|")
+        if (candKey != lastLoggedCands) {
+            lastLoggedCands = candKey
+            android.util.Log.d("GlassIME", "candidates: $candKey")
+        }
         candidates.take(LIMIT_CANDIDATES).forEachIndexed { index, word ->
             val primary = index == 0
-            candidateRow.addView(candidateChip(word, primary) {
+            candidateRow.addView(candidateChip(word, primary, index + 1) {
                 if (chineseActive && rimeReady) {
                     commitRimeCandidate(index)
                 } else if (chineseActive) {
@@ -442,42 +479,75 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         refreshCandidates()
     }
 
-    private fun candidateChip(text: String, primary: Boolean, onClick: () -> Unit): TextView = TextView(service).apply {
-        setText(text)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-        setPadding(dp(14f).toInt(), 0, dp(14f).toInt(), 0)
-        setTextColor(
-            when {
-                primary -> if (dark) Theme.blend(accentColor, 0xFFFFFFFF.toInt(), 0.3f) else accentColor
-                dark -> 0xFFE8EAED.toInt()
-                else -> 0xFF1B1D24.toInt()
-            },
-        )
-        layoutParams = android.widget.LinearLayout.LayoutParams(
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-        )
-        setOnClickListener { onClick() }
-    }
+    private fun candidateChip(text: String, primary: Boolean, number: Int, onClick: () -> Unit): TextView =
+        TextView(service).apply {
+            if (number > 0) {
+                // 主流中文输入法风格：候选前面带小号序号
+                val label = "$number. $text"
+                val span = android.text.SpannableString(label)
+                span.setSpan(
+                    android.text.style.RelativeSizeSpan(0.6f), 0, label.indexOf(' '),
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+                span.setSpan(
+                    android.text.style.ForegroundColorSpan(
+                        if (dark) 0xFF9AA0A6.toInt() else 0xFF9AA0A6.toInt(),
+                    ),
+                    0, label.indexOf(' '),
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+                setText(span)
+            } else {
+                setText(text)
+            }
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            setPadding(dp(12f).toInt(), 0, dp(12f).toInt(), 0)
+            setTextColor(
+                when {
+                    primary -> if (dark) Theme.blend(accentColor, 0xFFFFFFFF.toInt(), 0.3f) else accentColor
+                    dark -> 0xFFE8EAED.toInt()
+                    else -> 0xFF1B1D24.toInt()
+                },
+            )
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+            )
+            setOnClickListener { onClick() }
+        }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val maxHeight = MeasureSpec.getSize(heightMeasureSpec)
         val mode = MeasureSpec.getMode(heightMeasureSpec)
-
-        // 输入法服务拿到的 displayMetrics 在平板竖屏时可能是横屏那套，
-        // 所以用「宽高较大者」当竖直方向，再按系统给的最大高度封顶。
         val metrics = resources.displayMetrics
-        val longSide = maxOf(metrics.widthPixels, metrics.heightPixels).toFloat()
-        val shortSide = minOf(metrics.widthPixels, metrics.heightPixels).toFloat()
-        // 用屏幕本身的宽高判断方向；不能用系统给的 maxHeight，它会随着窗口高度来回变
-        val portrait = metrics.heightPixels >= metrics.widthPixels
-        val screenDp = (if (portrait) longSide else shortSide) / density
 
-        val keyboardDp = (screenDp * 0.34f).coerceIn(250f, 430f)
+        // 用屏幕宽高判断方向；不能用系统给的 maxHeight，它会随着窗口高度来回变。
+        // 键盘高度按设备类型区分：
+        //  - 平板（最短边 >= 600dp）维持原来的大键盘比例（长边 34%）
+        //  - 手机用紧凑公式，避免按键跟着屏高变得巨大
+        val portrait = metrics.heightPixels >= metrics.widthPixels
+        val longSideDp = maxOf(metrics.widthPixels, metrics.heightPixels) / density
+        val shortSideDp = minOf(metrics.widthPixels, metrics.heightPixels) / density
+        val isTablet = shortSideDp >= 600f
+        val keyboardDp = if (isTablet) {
+            ((if (portrait) longSideDp else shortSideDp) * 0.34f).coerceIn(250f, 430f)
+        } else if (portrait) {
+            (shortSideDp * 0.58f).coerceIn(190f, 285f)
+        } else {
+            (shortSideDp * 0.55f).coerceIn(160f, 230f)
+        }
         var height = dp(CLIP_BAR_HEIGHT_DP + keyboardDp).toInt()
         if (mode != MeasureSpec.UNSPECIFIED) {
             height = minOf(height, maxHeight)
+        }
+        if (lastLoggedDp != keyboardDp.toInt() || lastLoggedH != height) {
+            lastLoggedDp = keyboardDp.toInt()
+            lastLoggedH = height
+            android.util.Log.d(
+                "GlassIME",
+                "ime size: portrait=$portrait shortSide=${shortSideDp.toInt()}dp keyboard=${keyboardDp.toInt()}dp bar=${CLIP_BAR_HEIGHT_DP}dp total=${height}px",
+            )
         }
         setMeasuredDimension(width, height)
 

@@ -69,6 +69,8 @@ class KeySurface(context: Context) : View(context) {
     private var longPressConsumed = false
     private var repeatActive = false
     private var lastShiftTap = 0L
+    private var lastLoggedW = -1
+    private var lastLoggedH = -1
     private var dark = false
     private var glass = true
     private var accent = 0xFF3B70E8.toInt()
@@ -177,6 +179,14 @@ class KeySurface(context: Context) : View(context) {
         invalidate()
     }
 
+    /** 让下一个字母大写一次（英文句号后自动大写用）。 */
+    fun setShiftOnce() {
+        if (shiftState == 0) {
+            shiftState = 1
+            rebuildLabels()
+        }
+    }
+
     private fun dp(value: Float) = value * density
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -208,6 +218,18 @@ class KeySurface(context: Context) : View(context) {
                 x += width + hGap
             }
             y += rowHeight + vGap
+        }
+        if (w != lastLoggedW || h != lastLoggedH) {
+            lastLoggedW = w
+            lastLoggedH = h
+            val sb = StringBuilder()
+            for (i in rects.indices) {
+                val k = keys[i]
+                val r = rects[i]
+                sb.append(k.value ?: k.type).append('@').append(r.left.toInt()).append(',').append(r.top.toInt())
+                    .append('-').append(r.right.toInt()).append(',').append(r.bottom.toInt()).append(' ')
+            }
+            android.util.Log.d("GlassIME", "keys: $sb")
         }
     }
 
