@@ -50,6 +50,11 @@ class KeySurface(context: Context) : View(context) {
         textAlign = Paint.Align.CENTER
     }
     private val bubblePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    /** 键上角的小号符号提示（上滑/下滑会出什么）。 */
+    private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    }
     private val bubbleTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -457,6 +462,19 @@ class KeySurface(context: Context) : View(context) {
         val baseline = rect.centerY() - (labelPaint.ascent() + labelPaint.descent()) / 2f
         canvas.drawText(label, rect.centerX(), baseline, labelPaint)
 
+        // 字母键上/下角提示：上滑、下滑会出什么符号
+        if (mode == KeyboardLayout.MODE_LETTERS && key.type == Key.T_CHAR &&
+            key.value?.firstOrNull()?.isLetter() == true
+        ) {
+            val up = altSymbol(key, 1)
+            val down = altSymbol(key, 2)
+            hintPaint.color = if (dark) 0x80FFFFFF.toInt() else 0x8A000000.toInt()
+            hintPaint.textSize = minOf(rect.height() * 0.21f, rect.width() * 0.28f).coerceAtLeast(dp(8f))
+            val padY = rect.height() * 0.11f
+            up?.let { canvas.drawText(it, rect.centerX(), rect.top + padY - hintPaint.ascent(), hintPaint) }
+            down?.let { canvas.drawText(it, rect.centerX(), rect.bottom - padY - hintPaint.descent(), hintPaint) }
+        }
+
         if (key.type == Key.T_SHIFT && shiftState == 2) {
             bubbleTextPaint.color = if (dark) Theme.blend(accent, 0xFFFFFFFF.toInt(), 0.35f) else accent
             canvas.drawCircle(rect.centerX(), rect.bottom - dp(9f), dp(2.2f), bubbleTextPaint)
@@ -504,7 +522,22 @@ class KeySurface(context: Context) : View(context) {
         for (i in rects.indices) {
             if (rects[i].contains(x, y)) return i
         }
-        return -1
+        // 手指落在键缝里（快打时很常见）：取最近的一颗键，最多容忍 14dp
+        var best = -1
+        var bestDist = Float.MAX_VALUE
+        for (i in rects.indices) {
+            val r = rects[i]
+            val cx = x.coerceIn(r.left, r.right)
+            val cy = y.coerceIn(r.top, r.bottom)
+            val dx = x - cx
+            val dy = y - cy
+            val d2 = dx * dx + dy * dy
+            if (d2 < bestDist) {
+                bestDist = d2
+                best = i
+            }
+        }
+        return if (best >= 0 && Math.sqrt(bestDist.toDouble()) <= dp(14f)) best else -1
     }
 
     private fun animatePress(target: Float, duration: Long) {

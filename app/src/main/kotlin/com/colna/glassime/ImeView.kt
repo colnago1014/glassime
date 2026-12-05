@@ -392,6 +392,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         clipPill.visibility = if (active) INVISIBLE else VISIBLE
         candidateScroll.visibility = if (active) VISIBLE else GONE
         candidateRow.removeAllViews()
+        candidateScroll.scrollTo(0, 0)
         if (!active) {
             candidates = emptyList()
             return
@@ -417,7 +418,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
             lastLoggedCands = candKey
             android.util.Log.d("GlassIME", "candidates: $candKey")
         }
-        candidates.take(LIMIT_CANDIDATES).forEachIndexed { index, word ->
+        candidates.forEachIndexed { index, word ->
             val primary = index == 0
             candidateRow.addView(candidateChip(word, primary, index + 1) {
                 if (chineseActive && rimeReady) {

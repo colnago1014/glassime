@@ -151,7 +151,9 @@ object RimeEngine {
     fun select(index: Int): String? {
         if (!ready) return null
         return runCatching {
-            if (!Rime.selectRimeCandidate(index, false)) return null
+            // global = true：index 是整份候选表里的位置（我们一页最多取 30 个），
+            // 用 false 只能选到当前页内的前几个，靠后的点了没反应
+            if (!Rime.selectRimeCandidate(index, true)) return null
             val commit = Rime.getRimeCommit()
             Rime.getRimeContext() // 让引擎推进一次状态
             commit?.text
