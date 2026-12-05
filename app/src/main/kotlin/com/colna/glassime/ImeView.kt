@@ -59,6 +59,10 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
                 override fun onText(text: String) {
                     if (text.isEmpty()) return
                     if (service.prefs.chineseMode) {
+                        if (RimeEngine.isReady()) {
+                            handleRimeText(text)
+                            return
+                        }
                         if (text == " ") {
                             commitComposition()
                             return
@@ -89,7 +93,13 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
 
                 override fun onBackspace() {
                     if (service.prefs.chineseMode) {
-                        if (composing.isNotEmpty()) {
+                        if (RimeEngine.isReady()) {
+                            if (RimeEngine.rawInput().isNotEmpty()) {
+                                RimeEngine.backspace()
+                                syncRimeState()
+                                return
+                            }
+                        } else if (composing.isNotEmpty()) {
                             composing.deleteCharAt(composing.length - 1)
                             if (composing.isEmpty()) {
                                 service.finishComposing()
@@ -109,7 +119,11 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
                 }
 
                 override fun onEnter() {
-                    if (composing.isNotEmpty()) commitComposition()
+                    if (service.prefs.chineseMode && RimeEngine.isReady() && RimeEngine.rawInput().isNotEmpty()) {
+                        commitRimeText()
+                    } else if (composing.isNotEmpty()) {
+                        commitComposition()
+                    }
                     englishWord.clear()
                     refreshCandidates()
                     service.enter()
@@ -200,6 +214,18 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         updateLangButton()
         refreshCandidates()
         PinyinEngine.warmUp(service)
+        // Rime 首次启动要复制数据 + 部署词库，放后台；就绪后自动生效
+        if (!RimeEngine.isReady()) {
+            Thread {
+                RimeEngine.ensureStarted(service)
+                post {
+                    RimeEngine.clear()
+                    refreshCandidates()
+                }
+            }.apply { isDaemon = true }.start()
+        } else {
+            RimeEngine.clear()
+        }
 
         // 上浮入场
         alpha = 0f
@@ -263,8 +289,14 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
     private fun dp(value: Float): Float = value * density
 
     private fun toggleLanguage() {
+        // 切换前把还在拼的内容清掉，避免拼音留在输入框里
+        if (RimeEngine.isReady()) {
+            RimeEngine.clear()
+            service.clearComposing()
+        }
         service.prefs.chineseMode = !service.prefs.chineseMode
         composing.clear()
+        englishWord.clear()
         refreshCandidates()
         updateLangButton()
         service.feedback(this, Haptics.LIGHT)
@@ -286,14 +318,15 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         val raw = composing.toString()
         if (raw.isEmpty()) return
         val word = candidates.firstOrNull() ?: raw
-        service.finishComposing()
-        service.commitText(word)
+        service.commitReplacingComposing(word)
         composing.clear()
         refreshCandidates()
     }
 
     private fun refreshCandidates() {
-        val chineseActive = service.prefs.chineseMode && composing.isNotEmpty()
+        val rimeReady = RimeEngine.isReady()
+        val rimeComposing = rimeReady && RimeEngine.rawInput().isNotEmpty()
+        val chineseActive = service.prefs.chineseMode && (rimeComposing || composing.isNotEmpty())
         val englishActive = !service.prefs.chineseMode && englishWord.length >= 2
         val active = chineseActive || englishActive
         clipPill.visibility = if (active) INVISIBLE else VISIBLE
@@ -304,24 +337,28 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
             return
         }
 
-        candidates = if (chineseActive) {
-            PinyinEngine.suggest(service, composing.toString())
-        } else {
-            EnglishEngine.suggest(service, englishWord.toString())
+        candidates = when {
+            chineseActive && rimeReady -> RimeEngine.candidates(LIMIT_CANDIDATES)
+            chineseActive -> PinyinEngine.suggest(service, composing.toString())
+            else -> EnglishEngine.suggest(service, englishWord.toString())
         }
 
         if (candidates.isEmpty()) {
             if (chineseActive) {
-                candidateRow.addView(candidateChip(composing.toString(), primary = false) { commitComposition() })
+                val fallback = if (rimeReady) RimeEngine.rawInput() else composing.toString()
+                candidateRow.addView(candidateChip(fallback, primary = false) {
+                    if (rimeReady) commitRimeText() else commitComposition()
+                })
             }
             return
         }
-        candidates.take(9).forEachIndexed { index, word ->
+        candidates.take(LIMIT_CANDIDATES).forEachIndexed { index, word ->
             val primary = index == 0
             candidateRow.addView(candidateChip(word, primary) {
-                if (chineseActive) {
-                    service.finishComposing()
-                    service.commitText(word)
+                if (chineseActive && rimeReady) {
+                    commitRimeCandidate(index)
+                } else if (chineseActive) {
+                    service.commitReplacingComposing(word)
                     composing.clear()
                     refreshCandidates()
                 } else {
@@ -330,6 +367,67 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
                 service.feedback(this, Haptics.LIGHT)
             })
         }
+    }
+
+    // ---- Rime 路径 ----
+
+    private fun handleRimeText(text: String) {
+        when {
+            text == " " -> {
+                if (RimeEngine.rawInput().isNotEmpty()) {
+                    commitRimeText()
+                } else {
+                    service.commitText(" ")
+                }
+            }
+            text.length == 1 && text[0].isLetter() -> {
+                RimeEngine.sendChar(text[0])
+                syncRimeState()
+            }
+            else -> {
+                // 标点：先把当前候选上屏，再输入标点
+                if (RimeEngine.rawInput().isNotEmpty()) commitRimeText()
+                service.commitText(text)
+            }
+        }
+    }
+
+    /** 把 Rime 的组合状态同步到输入框和候选栏。 */
+    private fun syncRimeState() {
+        val raw = RimeEngine.rawInput()
+        val preedit = RimeEngine.preedit().ifEmpty { raw }
+        composing.clear()
+        if (raw.isNotEmpty()) composing.append(raw)
+        if (preedit.isEmpty()) {
+            service.finishComposing()
+        } else {
+            service.setComposingText(preedit)
+        }
+        refreshCandidates()
+    }
+
+    private fun commitRimeCandidate(index: Int) {
+        val text = RimeEngine.select(index)
+        if (!text.isNullOrEmpty()) {
+            service.commitReplacingComposing(text)
+        } else {
+            service.clearComposing()
+        }
+        composing.clear()
+        refreshCandidates()
+    }
+
+    /** 空格/回车：提交当前拼写（优先第一个候选）。 */
+    private fun commitRimeText() {
+        var text = RimeEngine.select(0)
+        if (text == null) text = RimeEngine.commitComposition()
+        if (!text.isNullOrEmpty()) {
+            service.commitReplacingComposing(text)
+        } else {
+            service.clearComposing()
+        }
+        composing.clear()
+        refreshCandidates()
     }
 
     /** 用补全的词替换掉刚打的半截单词。 */
@@ -579,5 +677,6 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
 
     companion object {
         private const val CLIP_BAR_HEIGHT_DP = 46f
+        private const val LIMIT_CANDIDATES = 9
     }
 }

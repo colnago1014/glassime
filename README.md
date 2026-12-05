@@ -1,16 +1,26 @@
 # 磨砂键盘 GlassIME
 
-一个自己写的 Android 输入法，主打玻璃质感、手感、剪贴板。**Kotlin 写的，零第三方依赖**
-（除了 Kotlin 标准库），不依赖 Gradle / Android Studio，一条命令出 APK。
+一个自己写的 Android 输入法，主打玻璃质感、手感、剪贴板。**Kotlin 写的，不依赖 Gradle / Android Studio**，
+一条命令出 APK。
+
+中文引擎基于 **[Rime](https://github.com/rime/librime)（librime）**，通过 Trime 的
+`librime_jni.so` 接入；键盘 UI、手势、剪贴板、磨砂玻璃都是自己实现的。
+
+**许可证：GPLv3**（因为链接了 GPLv3 的 librime）。见 [LICENSE](LICENSE)。
 
 ## 现在有什么
 
 **输入**
 - 英文 + 数字符号两页键盘，QWERTY，Shift 单击大写、双击锁定
-- **中文拼音**：音节级匹配，支持整拼 / 简拼 / 混合（`ni`、`nih`、`nihy`、`nihaoma` 都能出结果），
-  词尾还能跟语气词自动拼成「你好呀」；点候选或空格上屏，右上角「中/EN」一键切换中英
+- **中文拼音（Rime 引擎）**：全拼、多音字、词组联想、用户词频自动学习
+  （选过的词下次往前排），简体输出（`luna_pinyin_simp` 方案 + OpenCC 转简体）
+- **组合文本可见**：打拼音时输入框里带下划线显示（`ni hao`），选词后替换成汉字
+- 候选栏：Rime 前 9 个候选，点选上屏；`中/EN` 一键切换
+- **兜底引擎**：Rime 未就绪（首次部署约 5 秒）或加载失败时，退回内置音节级拼音匹配
+  （支持简拼 `nih`→你好、`nihy`→你好呀），保证键盘不会哑火
 - **英文补全**：打两个字母开始给候选（google-10000 词频表），点候选替换当前半截词
 - **长按字母**：弹出变体条（`a` → `à á â ä æ…`），按住横向滑动选择，松手上屏
+- **按键上下滑输入符号**：每颗字母键上滑/下滑出对应符号（q→1/@、a→!/, …），气泡实时预览
 - **空格滑动**：按住空格左右滑＝移动光标，带逐格触感
 - 表情面板：常用 emoji + 最近使用（自动记录）
 
@@ -27,14 +37,31 @@
 - 剪贴板：最近 30 条，顶部药丸点击直接粘贴，长按翻历史
 - 跨设备剪贴板（已实现，默认关闭）：ECDH + AES-GCM，局域网 UDP 发现
 
+## 中文引擎对比（真机实测）
+
+| 输入 | 内置引擎（旧） | Rime（现在） |
+|---|---|---|
+| `nihao` | 你好、逆号、拟好… | **你好**、你好吗 |
+| `woyaoqugongsi` | 我要去公司（beam 切词） | **我要去公司** |
+| `yinhang` | 银行、银行券、银行家… | **银行**、引航、淫行 |
+| `lvxing` | 旅行（需 `lv`） | **旅行**（lü 显示正确） |
+| `jintiantianqi` | 今天天气（简体） | **今天天气**、今天天气好 |
+| `changda` | 畅达、倡导（`长` 读错） | `changda`→畅达；`zhangda`→**长大**（多音字按词） |
+| 用户词频 | 无 | **有**：选过的词自动前移 |
+| 首次启动 | 立即可用 | 约 5 秒部署（期间走兜底引擎） |
+
+Rime 带来的核心差别是**用户词典和真实词频**：内置引擎只有静态词频表，越用不会越顺手。
+
 ## 目录
 
 ```
-app/src/main/kotlin/          输入法全部 Kotlin 代码（主实现）
-app/src/main/assets/pinyin.tsv  拼音词典（构建时生成）
-app/src/main/res/             资源
-tools/gen_assets.py           生成按键音 + 启动图标
-tools/build_dict.py           从 Rime 词典生成 pinyin.tsv
+app/src/main/kotlin/          输入法全部 Kotlin 代码
+app/src/main/kotlin/com/osfans/trime/core/   Rime JNI 门面（与 librime_jni.so 绑定）
+app/src/main/assets/rime_data.zip   Rime 方案 + 词典 + OpenCC（4.6MB，首次启动解压）
+app/src/main/jniLibs/arm64-v8a/librime_jni.so   原生库（来自 Trime v3.3.13）
+app/src/main/assets/pinyin.tsv  兜底拼音词典（构建时生成）
+tools/build_dict.py           从 Rime 词典生成兜底 pinyin.tsv
+tools/dp_prototype.py         整句切词算法原型
 build.ps1                     直接构建脚本（无 Gradle）
 install.ps1                   装到设备 + 启用输入法
 desktop/                      Windows 端剪贴板同步客户端（暂缓）
@@ -47,13 +74,13 @@ desktop/                      Windows 端剪贴板同步客户端（暂缓）
 
 ```powershell
 cd glassime
-python tools/build_dict.py     # 可选：重新生成拼音词典（需要 tools/dict 里的数据）
+python tools/build_dict.py     # 可选：重新生成兜底拼音词典
 .\build.ps1                    # 默认 Kotlin
 .\build.ps1 -Install           # 出包并 adb install -r
 ```
 
 构建链路：`aapt2 compile` → `aapt2 link`（带 assets）→ `javac`(R.java) → `kotlinc` → `d8`
-→ 打包 → `zipalign` → `apksigner`。
+→ 打包（含 `lib/arm64-v8a/librime_jni.so`）→ `zipalign -p` → `apksigner`。
 
 Kotlin 编译器依赖放在 `../android-sdk/kotlin/`：`kotlin-compiler-embeddable` 2.0.21、
 `kotlin-stdlib`、`kotlinx-coroutines-core-jvm`、`trove4j`、`annotations`。

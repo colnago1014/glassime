@@ -52,6 +52,7 @@ class GlassImeService : InputMethodService() {
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         imeView?.onHide()
+        RimeEngine.syncUserData()
     }
 
     private fun applyGlass() {
@@ -99,6 +100,18 @@ class GlassImeService : InputMethodService() {
 
     fun finishComposing() {
         currentInputConnection?.finishComposingText()
+    }
+
+    fun clearComposing() {
+        currentInputConnection?.setComposingText("", 1)
+    }
+
+    /** 上屏并替换掉输入框里还在的组合文本（拼音），避免拼音和汉字一起留下。 */
+    fun commitReplacingComposing(text: String?) {
+        text ?: return
+        val connection = currentInputConnection ?: return
+        connection.setComposingText("", 1)
+        connection.commitText(text, 1)
     }
 
     fun backspace() {

@@ -15,7 +15,7 @@ import java.io.File
  */
 object RimeEngine {
 
-    private const val SHARED_VERSION = "1"
+    private const val SHARED_VERSION = "3"
     private const val SCHEMA = "luna_pinyin_simp"
 
     @Volatile
@@ -29,7 +29,7 @@ object RimeEngine {
 
     fun isReady(): Boolean = ready
 
-    /** 首次调用会复制数据并部署，耗时几秒，务必放后台线程。 */
+    /** 首次调用会解压数据并部署，耗时几秒，务必放后台线程。 */
     fun ensureStarted(context: Context): Boolean {
         if (ready) return true
         if (deploying) return false
@@ -39,17 +39,41 @@ object RimeEngine {
             val shared = File(root, "shared")
             val user = File(root, "user")
             user.mkdirs()
-            if (!shared.exists() || shared.length() == 0L || !File(shared, ".version").exists()) {
-                copyAssets(context, "rime/shared", shared)
-                File(shared, ".version").writeText(SHARED_VERSION)
+            val stamp = File(shared, ".version")
+            if (!stamp.exists() || stamp.readText() != SHARED_VERSION) {
+                shared.mkdirs()
+                extractZip(context, "rime_data.zip", shared)
+                stamp.writeText(SHARED_VERSION)
             }
             sharedDir = shared
             userDir = user
+            val probe = File(shared, "opencc/t2s.json")
+            android.util.Log.d(
+                "GlassIME",
+                "rime data check: t2s.exists=${probe.exists()} size=${if (probe.exists()) probe.length() else -1}",
+            )
             Rime.startupRime(shared.absolutePath, user.absolutePath, "0.1.0", false)
-            // 选一个简体全拼方案；失败也不致命，保持默认方案
-            runCatching { Rime.selectRimeSchema(SCHEMA) }
-            runCatching { Rime.setRimeOption("simplification", true) }
+            // 首次部署是异步的：等引擎真正就绪（能报出当前方案）再切方案
+            var waited = 0
+            while (waited < 30_000) {
+                val current = runCatching { Rime.getCurrentRimeSchema() }.getOrDefault("")
+                if (current.isNotEmpty()) break
+                Thread.sleep(250)
+                waited += 250
+            }
+            val schemas = runCatching { Rime.getRimeSchemaList().joinToString(",") { it.schemaId } }
+                .getOrDefault("?")
+            val picked = runCatching { Rime.selectRimeSchema(SCHEMA) }.getOrDefault(false)
+            // luna_pinyin_simp 的简体开关叫 zh_simp（不是 simplification），切完方案再强制打开
+            runCatching { Rime.setRimeOption("zh_simp", true) }
+            runCatching { Rime.setRimeOption("ascii_punct", false) }
+            val simp = runCatching { Rime.getRimeOption("zh_simp") }.getOrDefault(false)
+            android.util.Log.d(
+                "GlassIME",
+                "rime ready after ${waited}ms, picked=$picked, simp=$simp, current=${runCatching { Rime.getCurrentRimeSchema() }.getOrDefault("?")}, schemas=$schemas",
+            )
             ready = true
+            android.util.Log.d("GlassIME", "rime ready, shared=${shared.absolutePath}")
             true
         } catch (t: Throwable) {
             android.util.Log.e("GlassIME", "rime start failed", t)
@@ -59,19 +83,33 @@ object RimeEngine {
         }
     }
 
-    private fun copyAssets(context: Context, assetPath: String, dest: File) {
-        val children = context.assets.list(assetPath) ?: return
-        if (children.isEmpty()) {
-            dest.parentFile?.mkdirs()
-            context.assets.open(assetPath).use { input ->
-                dest.outputStream().use { output -> input.copyTo(output) }
+    /** assets 里的 rime 数据是打包好的 zip，解压到 files 目录。 */
+    private fun extractZip(context: Context, assetName: String, dest: File) {
+        val buffer = ByteArray(64 * 1024)
+        var count = 0
+        context.assets.open(assetName).use { input ->
+            java.util.zip.ZipInputStream(input).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    val target = File(dest, entry.name)
+                    if (entry.isDirectory) {
+                        target.mkdirs()
+                        continue
+                    }
+                    target.parentFile?.mkdirs()
+                    target.outputStream().use { output ->
+                        while (true) {
+                            val read = zip.read(buffer)
+                            if (read <= 0) break
+                            output.write(buffer, 0, read)
+                        }
+                    }
+                    zip.closeEntry()
+                    count++
+                }
             }
-            return
         }
-        dest.mkdirs()
-        for (name in children) {
-            copyAssets(context, "$assetPath/$name", File(dest, name))
-        }
+        android.util.Log.d("GlassIME", "rime data extracted: $count files")
     }
 
     private fun keycodeOf(name: String): Int = RimeKeyEvent.getKeycodeByName(name)
@@ -132,6 +170,12 @@ object RimeEngine {
     fun clear() {
         if (!ready) return
         runCatching { Rime.clearRimeComposition() }
+    }
+
+    /** 退出时把用户词典落盘（选词习惯保留）。 */
+    fun syncUserData() {
+        if (!ready) return
+        runCatching { Rime.syncRimeUserData() }
     }
 
     fun candidatesDetailed(limit: Int = 9): List<CandidateProto> {

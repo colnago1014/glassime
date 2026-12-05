@@ -1,5 +1,16 @@
+# 构建产物
 build/
-android-sdk/
-debug.keystore
-*.idsig
 dist/
+*.apk
+*.keystore
+
+# 第三方二进制与数据源（体积大，按需下载，不入库）
+tools/trime/
+tools/opencc/
+tools/dict/*.txt
+tools/dict/*.json
+tools/dict/*.yaml
+tools/dict/*.whl
+
+# 桌面端构建
+desktop/build/
