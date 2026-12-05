@@ -7,10 +7,15 @@ dist/
 # 第三方二进制与数据源（体积大，按需下载，不入库）
 tools/trime/
 tools/opencc/
-tools/dict/*.txt
-tools/dict/*.json
-tools/dict/*.yaml
-tools/dict/*.whl
+tools/__pycache__/
+tools/dict/__pycache__/
+tools/dict/essay.txt
+tools/dict/jieba_dict.txt
+tools/dict/luna_pinyin.dict.yaml
+tools/dict/phrases_dict.json
+tools/dict/phrases_dict.py
+tools/dict/pypinyin.whl
+tools/dict/pypinyin.url
 
 # 桌面端构建
 desktop/build/
