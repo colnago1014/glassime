@@ -46,6 +46,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("chinese_mode", true)
         set(value) = sp.edit().putBoolean("chinese_mode", value).apply()
 
+    /** 键盘底部的抬高底栏高度（dp）：手机上键盘太靠下时调大。 */
+    var bottomPadDp: Int
+        get() = sp.getInt("bottom_pad", 12)
+        set(value) = sp.edit().putInt("bottom_pad", value).apply()
+
     var syncEnabled: Boolean
         get() = sp.getBoolean("sync_enabled", false)
         set(value) = sp.edit().putBoolean("sync_enabled", value).apply()

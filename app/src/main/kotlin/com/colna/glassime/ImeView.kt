@@ -537,7 +537,8 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         } else {
             (shortSideDp * 0.55f).coerceIn(160f, 230f)
         }
-        var height = dp(CLIP_BAR_HEIGHT_DP + keyboardDp).toInt()
+        val bottomPad = service.prefs.bottomPadDp
+        var height = dp(CLIP_BAR_HEIGHT_DP + keyboardDp + bottomPad).toInt()
         if (mode != MeasureSpec.UNSPECIFIED) {
             height = minOf(height, maxHeight)
         }
@@ -546,7 +547,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
             lastLoggedH = height
             android.util.Log.d(
                 "GlassIME",
-                "ime size: portrait=$portrait shortSide=${shortSideDp.toInt()}dp keyboard=${keyboardDp.toInt()}dp bar=${CLIP_BAR_HEIGHT_DP}dp total=${height}px",
+                "ime size: portrait=$portrait shortSide=${shortSideDp.toInt()}dp keyboard=${keyboardDp.toInt()}dp pad=${bottomPad}dp bar=${CLIP_BAR_HEIGHT_DP}dp total=${height}px",
             )
         }
         setMeasuredDimension(width, height)
@@ -579,13 +580,15 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         val height = b - t
         val barH = dp(CLIP_BAR_HEIGHT_DP).toInt()
         val bottomGap = dp(4f).toInt()
+        val bottomPad = dp(service.prefs.bottomPadDp.toFloat()).toInt()
 
         clipPill.layout(dp(6f).toInt(), dp(7f).toInt(), width - dp(104f).toInt(), dp(37f).toInt())
         candidateScroll.layout(dp(6f).toInt(), dp(7f).toInt(), width - dp(104f).toInt(), dp(39f).toInt())
         langButton.layout(width - dp(98f).toInt(), dp(7f).toInt(), width - dp(54f).toInt(), dp(37f).toInt())
         gear.layout(width - dp(52f).toInt(), dp(4f).toInt(), width - dp(4f).toInt(), dp(40f).toInt())
 
-        surface.layout(0, barH, width, height - bottomGap)
+        // 底下留出可调高度的抬高底栏（手机上手势条区域不够高时用）
+        surface.layout(0, barH, width, height - bottomGap - bottomPad)
         panel.layout(0, 0, width, height)
         emojiPanel.layout(0, 0, width, height)
     }

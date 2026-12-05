@@ -141,6 +141,31 @@ class SettingsActivity : Activity() {
             startActivity(Intent(this, GlassPreviewActivity::class.java))
         })
 
+        root.addView(section("键盘底栏"))
+        val padLabel = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(colorSub)
+            setPadding(0, dp(16f), 0, dp(4f))
+            text = "键盘抬高：${prefs.bottomPadDp}dp"
+        }
+        root.addView(padLabel)
+        val padSeek = SeekBar(this).apply {
+            max = 60
+            progress = prefs.bottomPadDp
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                    padLabel.text = "键盘抬高：${progress}dp（手机上键盘太靠下就调大）"
+                }
+
+                override fun onStartTrackingTouch(bar: SeekBar) = Unit
+
+                override fun onStopTrackingTouch(bar: SeekBar) {
+                    prefs.bottomPadDp = bar.progress
+                }
+            })
+        }
+        root.addView(padSeek)
+
         root.addView(section("剪贴板"))
         val clipNote = TextView(this).apply {
             text = "键盘顶部那条就是最近一条剪贴板，点一下直接粘贴，长按翻历史。"
