@@ -88,6 +88,12 @@ class GlassImeService : InputMethodService() {
         currentInputConnection?.commitText(text, 1)
     }
 
+    /** 弹系统输入法选择器（键盘上的语言键长按会用到）。 */
+    fun showImePicker() {
+        val manager = getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+        manager?.showInputMethodPicker()
+    }
+
     /** 把正在拼的字放到输入框里（带下划线的组合文本），让用户看得到打了什么。 */
     fun setComposingText(text: String) {
         val connection = currentInputConnection ?: return

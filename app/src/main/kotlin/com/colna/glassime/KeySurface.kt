@@ -30,6 +30,12 @@ class KeySurface(context: Context) : View(context) {
 
         fun onEmoji()
 
+        /** 切中英。 */
+        fun onLanguage()
+
+        /** 弹系统输入法选择器。 */
+        fun onSwitchIme()
+
         /** 空格左右滑动时移动光标，正负表示方向。 */
         fun onCursorMove(steps: Int)
 
@@ -107,11 +113,11 @@ class KeySurface(context: Context) : View(context) {
     // 三个符号层：数字、标点、括号、数学符号，每层覆盖 26 个字母键
     /**
      * 滑动符号表：26 个字母各对应一个互不重复的符号。
-     * q-p 是数字 1-0，a-l 是常用符号，z-m 是括号和斜杠。
+     * 常用的 ! ? @ # $ % & * - = 放在 a-l 这一行，括号和斜杠放 z-m。
      */
     private val symbolLayer: Map<Char, String> = buildMap {
         val letters = "qwertyuiopasdfghjklzxcvbnm"
-        val symbols = "1234567890@#$%&*-+=()[]{}/"
+        val symbols = "1234567890!?@#$%&*-=()[]{}/"
         letters.forEachIndexed { index, ch ->
             if (index < symbols.length) put(ch, symbols[index].toString())
         }
@@ -156,6 +162,15 @@ class KeySurface(context: Context) : View(context) {
     )
 
     private val longPressRunnable = Runnable { startPopup() }
+
+    /** 语言键长按：弹系统输入法选择器。 */
+    private val langImeLongPress = Runnable {
+        if (pressed in keys.indices && keys[pressed].type == Key.T_LANGIME) {
+            longPressConsumed = true
+            listener?.onSwitchIme()
+            invalidate()
+        }
+    }
 
     private val repeater = object : Runnable {
         override fun run() {
@@ -214,7 +229,8 @@ class KeySurface(context: Context) : View(context) {
         val rows = KeyboardLayout.rows(mode, shiftState != 0)
         val rowCount = rows.size
 
-        val sidePad = dp(6f)
+        // 数字页做成居中的一块，别在平板上摊得太开
+        val sidePad = if (mode == KeyboardLayout.MODE_NUMBERS) w * 0.18f else dp(6f)
         val hGap = dp(4f)
         val vGap = dp(8f)
         val rowHeight = (h - vGap * (rowCount - 1)) / rowCount
@@ -348,7 +364,8 @@ class KeySurface(context: Context) : View(context) {
     }
 
     private fun isModifierKey(key: Key): Boolean = when (key.type) {
-        Key.T_SHIFT, Key.T_BACKSPACE, Key.T_MODE, Key.T_SETTINGS, Key.T_CLIPBOARD, Key.T_HIDE, Key.T_EMOJI -> true
+        Key.T_SHIFT, Key.T_BACKSPACE, Key.T_MODE, Key.T_SETTINGS, Key.T_CLIPBOARD, Key.T_HIDE,
+        Key.T_EMOJI, Key.T_LANGIME -> true
         else -> false
     }
 
@@ -558,6 +575,8 @@ class KeySurface(context: Context) : View(context) {
                     handler.postDelayed(repeater, REPEAT_DELAY_MS)
                 } else if (key.type == Key.T_CHAR) {
                     handler.postDelayed(longPressRunnable, LONG_PRESS_MS)
+                } else if (key.type == Key.T_LANGIME) {
+                    handler.postDelayed(langImeLongPress, LONG_PRESS_MS)
                 }
                 return true
             }
@@ -577,7 +596,7 @@ class KeySurface(context: Context) : View(context) {
                     if (dir == wanted && Math.abs(dy) > swipeThreshold && Math.abs(dy) > Math.abs(dx) * 1.1f) {
                         if (dir != swipeDir) {
                             swipeDir = dir
-                            handler.removeCallbacks(longPressRunnable)
+                            handler.removeCallbacks(longPressRunnable); handler.removeCallbacks(langImeLongPress)
                             listener?.onFeedback(Haptics.LIGHT)
                             invalidate()
                             onPressVisualChanged?.invoke()
@@ -593,14 +612,14 @@ class KeySurface(context: Context) : View(context) {
                         val delta = steps - cursorSteps
                         cursorSteps = steps
                         cursorMoved = true
-                        handler.removeCallbacks(longPressRunnable)
+                        handler.removeCallbacks(longPressRunnable); handler.removeCallbacks(langImeLongPress)
                         listener?.onCursorMove(delta)
                         listener?.onFeedback(Haptics.LIGHT)
                     }
                     return true
                 }
                 if (Math.abs(event.x - downX) > touchSlop || Math.abs(event.y - downY) > touchSlop) {
-                    handler.removeCallbacks(longPressRunnable)
+                    handler.removeCallbacks(longPressRunnable); handler.removeCallbacks(langImeLongPress)
                 }
                 val index = indexAt(event.x, event.y)
                 if (index != pressed) {
@@ -614,7 +633,7 @@ class KeySurface(context: Context) : View(context) {
             }
 
             MotionEvent.ACTION_UP -> {
-                handler.removeCallbacks(longPressRunnable)
+                handler.removeCallbacks(longPressRunnable); handler.removeCallbacks(langImeLongPress)
                 cancelRepeat()
                 if (swipeDir != 0) {
                     val symbol = if (pressed in keys.indices) altSymbol(keys[pressed], swipeDir) else null
@@ -650,7 +669,7 @@ class KeySurface(context: Context) : View(context) {
             }
 
             MotionEvent.ACTION_CANCEL -> {
-                handler.removeCallbacks(longPressRunnable)
+                handler.removeCallbacks(longPressRunnable); handler.removeCallbacks(langImeLongPress)
                 cancelRepeat()
                 cancelPopup()
                 swipeDir = 0
@@ -718,6 +737,7 @@ class KeySurface(context: Context) : View(context) {
             Key.T_CLIPBOARD -> listener.onClipboard()
             Key.T_SETTINGS -> listener.onSettings()
             Key.T_EMOJI -> listener.onEmoji()
+            Key.T_LANGIME -> if (!longPressConsumed) listener.onLanguage()
             Key.T_HIDE -> listener.onHide()
         }
     }

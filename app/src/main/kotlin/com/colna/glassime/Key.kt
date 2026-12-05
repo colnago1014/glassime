@@ -19,6 +19,9 @@ class Key(
         const val T_HIDE = 8
         const val T_EMOJI = 9
 
+        /** 语音/输入法组合键：点一下切中英，长按切系统输入法。 */
+        const val T_LANGIME = 10
+
         @JvmStatic
         fun ch(value: String, weight: Float = 1f) = Key(T_CHAR, value, value, weight)
 

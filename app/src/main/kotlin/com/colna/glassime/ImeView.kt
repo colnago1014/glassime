@@ -197,6 +197,11 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
                     emojiPanel.toggle()
                 }
 
+                /** 语言键：点一下切中英，长按切系统输入法。 */
+                override fun onLanguage() = toggleLanguage()
+
+                override fun onSwitchIme() = service.showImePicker()
+
                 override fun onCursorMove(steps: Int) = service.moveCursor(steps)
                 override fun onFeedback(strength: Int) = service.feedback(this@ImeView, strength)
             }
