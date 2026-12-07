@@ -208,12 +208,22 @@ class SymbolPanel(private val service: GlassImeService) : LinearLayout(service) 
     }
 
     fun show() {
-        visibility = VISIBLE
         applyColors()
+        visibility = VISIBLE
+        // 从下往上淡入，和键盘其它面板保持一致
+        translationY = dp(16f).toFloat()
+        alpha = 0f
+        animate().translationY(0f).alpha(1f).setDuration(150L).start()
     }
 
     fun hide() {
-        visibility = GONE
+        animate().alpha(0f).translationY(dp(16f).toFloat()).setDuration(110L)
+            .withEndAction {
+                visibility = GONE
+                alpha = 1f
+                translationY = 0f
+            }
+            .start()
     }
 
     fun setDark(isDark: Boolean) {
