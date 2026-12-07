@@ -256,14 +256,14 @@ class SymbolPanel(private val service: GlassImeService) : LinearLayout(service) 
     private fun applyColors() {
         val accent = Theme.accent(service, service.prefs)
         background = GradientDrawable().apply {
-            // 整页替换键盘，不透明、不带圆角，避免看起来像浮在键盘上的第二层
-            setColor(if (dark) 0xFF17181C.toInt() else 0xFFF7F8FA.toInt())
+            // 和键盘一样是半透明玻璃，但铺满整页（不是浮层）
+            setColor(if (dark) 0xC917181C.toInt() else 0xC9F7F8FA.toInt())
             cornerRadius = 0f
         }
         title.setTextColor(if (dark) 0xFFF2F3F5.toInt() else 0xFF15171C.toInt())
         closeButton.setTextColor(accent)
         emojiButton.setTextColor(if (dark) 0xFFE8EAED.toInt() else 0xFF1B1D24.toInt())
-        val cellColor = if (dark) 0xFF2A2D33.toInt() else 0xFFFFFFFF.toInt()
+        val cellColor = if (dark) 0xF22A2D33.toInt() else 0xFAFFFFFF.toInt()
         val textColor = if (dark) 0xFFE8EAED.toInt() else 0xFF1B1D24.toInt()
         for (i in 0 until grid.childCount) {
             val child = grid.getChildAt(i) as? TextView ?: continue

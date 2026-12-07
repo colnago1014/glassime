@@ -683,7 +683,18 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
 
     override fun generateLayoutParams(p: LayoutParams): LayoutParams = p
 
+    /** 符号页盖住键盘时把按键层隐藏，避免两层叠在一起糊成一片。 */
+    private fun syncSymbolPageLayers() {
+        val target = if (symbolPanel.visibility == android.view.View.VISIBLE) {
+            android.view.View.INVISIBLE
+        } else {
+            android.view.View.VISIBLE
+        }
+        if (surface.visibility != target) surface.visibility = target
+    }
+
     override fun dispatchDraw(canvas: Canvas) {
+        syncSymbolPageLayers()
         // 输入法窗口不一定收得到 onConfigurationChanged，
         // 每帧顺手对一下主题，系统切深浅色时不会出现「面板黑了、按键还是白的」
         val nowDark = Theme.isDark(service, service.prefs)

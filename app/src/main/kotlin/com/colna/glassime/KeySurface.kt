@@ -138,8 +138,8 @@ class KeySurface(context: Context) : View(context) {
         }
     }
 
-    /** 句读键的显示文字：中文「。」，英文「.」。 */
-    private fun punctLabel(): String = if (chineseMode) "。" else "."
+    /** 句读键的显示文字：中文「，」，英文「,」。 */
+    private fun punctLabel(): String = if (chineseMode) "，" else ","
 
     fun setSwipeStyle(style: Int) {
         if (style != swipeStyle) {
@@ -330,23 +330,24 @@ class KeySurface(context: Context) : View(context) {
             bubblePaint.shader = null
             bubblePaint.color = when {
                 selected -> accent
-                dark -> 0xF22A2D34.toInt()
+                dark -> 0xF22A2D33.toInt()
                 else -> 0xFAFFFFFF.toInt()
             }
             bubblePaint.alpha = alpha
-            canvas.drawRoundRect(rect, dp(12f), dp(12f), bubblePaint)
+            // 和符号页的按键一致：10dp 圆角卡片
+            canvas.drawRoundRect(rect, dp(10f), dp(10f), bubblePaint)
             bubblePaint.alpha = 255
             if (selected) {
                 strokePaint.color = if (dark) 0x66FFFFFF else 0x4D000000
                 strokePaint.alpha = alpha
-                canvas.drawRoundRect(rect, dp(12f), dp(12f), strokePaint)
+                canvas.drawRoundRect(rect, dp(10f), dp(10f), strokePaint)
                 strokePaint.alpha = 255
             }
             bubbleTextPaint.color =
                 if (selected) 0xFFFFFFFF.toInt() else if (dark) 0xFFE8EAED.toInt() else 0xFF1B1D24.toInt()
             bubbleTextPaint.alpha = alpha
-            val sizeByHeight = rect.height() * 0.52f
-            val sizeByWidth = rect.width() * 0.42f
+            val sizeByHeight = rect.height() * 0.56f
+            val sizeByWidth = rect.width() * 0.44f
             bubbleTextPaint.textSize = minOf(sizeByHeight, sizeByWidth).coerceAtLeast(dp(14f))
             val baseline = rect.centerY() - (bubbleTextPaint.ascent() + bubbleTextPaint.descent()) / 2f
             canvas.drawText(quickSymbols[index], rect.centerX(), baseline, bubbleTextPaint)
