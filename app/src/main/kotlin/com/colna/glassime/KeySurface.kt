@@ -115,6 +115,16 @@ class KeySurface(context: Context) : View(context) {
     private val swipeThreshold = dp(26f)
 
     // 三个符号层：数字、标点、括号、数学符号，每层覆盖 26 个字母键
+    /** 数学符号列上滑可选的全部符号。 */
+    private val mathSymbols = listOf(
+        "+", "−", "×", "÷", "=", "≠", "≈", "≤", "≥", "±", "%", "√",
+    )
+    private val mathKeyValues = setOf("+", "−", "×", "÷")
+    private var mathPopupActive = false
+    private var mathSelected = 0
+    private var mathAnchor: RectF? = null
+    /** 上方空间不够时列表向下展开。 */
+    private var mathDownward = false
     /**
      * 滑动符号表：26 个字母各对应一个互不重复的符号。
      * 常用的 ! ? @ # $ % & * - = 放在 a-l 这一行，括号和斜杠放 z-m。
@@ -134,6 +144,72 @@ class KeySurface(context: Context) : View(context) {
         if (style != swipeStyle) {
             swipeStyle = style
             invalidate()
+        }
+    }
+
+    private fun isMathKey(key: Key): Boolean =
+        key.type == Key.T_CHAR && key.value != null && key.value in mathKeyValues
+
+    private fun mathItemHeight(): Float {
+        val anchor = mathAnchor ?: return 0f
+        val available = if (mathDownward) {
+            (height - anchor.bottom - dp(10f)).coerceAtLeast(0f)
+        } else {
+            (anchor.top - dp(10f)).coerceAtLeast(0f)
+        }
+        val perItem = available / mathSymbols.size
+        return minOf(anchor.height() * 0.82f, perItem)
+    }
+
+    /** 手指越往上，选中越靠后的数学符号。 */
+    private fun updateMathSelection(y: Float) {
+        val anchor = mathAnchor ?: return
+        val itemH = mathItemHeight()
+        if (itemH <= 0f) return
+        val steps = if (mathDownward) {
+            ((y - anchor.bottom) / itemH).toInt()
+        } else {
+            ((anchor.top - y) / itemH).toInt()
+        }
+        val index = steps.coerceIn(0, mathSymbols.size - 1)
+        if (index != mathSelected) {
+            mathSelected = index
+            listener?.onFeedback(Haptics.LIGHT)
+            invalidate()
+            onPressVisualChanged?.invoke()
+        }
+    }
+
+    /** 画在数学列上方的一整列可选符号。 */
+    private fun drawMathPopup(canvas: Canvas) {
+        val anchor = mathAnchor ?: return
+        val itemH = mathItemHeight()
+        if (itemH < dp(18f)) return
+        strokePaint.color = if (dark) 0x33FFFFFF else 0x33000000
+        for (i in mathSymbols.indices) {
+            val rect = if (mathDownward) {
+                val top = anchor.bottom + dp(6f) + i * itemH
+                RectF(anchor.left, top + dp(2f), anchor.right, top + itemH - dp(2f))
+            } else {
+                val itemBottom = anchor.top - dp(6f) - i * itemH
+                RectF(anchor.left, itemBottom - itemH + dp(2f), anchor.right, itemBottom - dp(2f))
+            }
+            val selected = i == mathSelected
+            bubblePaint.shader = null
+            bubblePaint.color = when {
+                selected -> accent
+                dark -> 0xF22A2D34.toInt()
+                else -> 0xFAFFFFFF.toInt()
+            }
+            canvas.drawRoundRect(rect, dp(11f), dp(11f), bubblePaint)
+            if (selected) {
+                strokePaint.color = if (dark) 0x66FFFFFF else 0x4D000000
+                canvas.drawRoundRect(rect, dp(11f), dp(11f), strokePaint)
+            }
+            bubbleTextPaint.color = if (selected) 0xFFFFFFFF.toInt() else if (dark) 0xFFE8EAED.toInt() else 0xFF1B1D24.toInt()
+            bubbleTextPaint.textSize = minOf(rect.height() * 0.56f, rect.width() * 0.6f)
+            val baseline = rect.centerY() - (bubbleTextPaint.ascent() + bubbleTextPaint.descent()) / 2f
+            canvas.drawText(mathSymbols[i], rect.centerX(), baseline, bubbleTextPaint)
         }
     }
 
@@ -276,6 +352,7 @@ class KeySurface(context: Context) : View(context) {
         for (i in keys.indices) {
             drawKey(canvas, i, keys[i], rects[i])
         }
+        if (mathPopupActive) drawMathPopup(canvas)
     }
 
     /** 当前按下的字符键要显示的气泡内容；不是字符键返回 null。 */
@@ -591,8 +668,32 @@ class KeySurface(context: Context) : View(context) {
                     updatePopupSelection(event.x)
                     return true
                 }
+                // 数学符号列：向上滑弹出一列计算符号，继续上滑挑选
+                if (!mathPopupActive && pressed < keys.size && isMathKey(keys[pressed])) {
+                    val dy = event.y - downY
+                    val dx = event.x - downX
+                    if (dy < -swipeThreshold && Math.abs(dy) > Math.abs(dx)) {
+                        mathPopupActive = true
+                        mathSelected = 0
+                        val keyRect = RectF(rects[pressed])
+                        mathAnchor = keyRect
+                        // 上方塞不下整列就往下展开
+                        mathDownward = keyRect.top < mathSymbols.size * dp(20f)
+                        handler.removeCallbacks(longPressRunnable); handler.removeCallbacks(langImeLongPress)
+                        listener?.onFeedback(Haptics.LIGHT)
+                        invalidate()
+                        onPressVisualChanged?.invoke()
+                        return true
+                    }
+                }
+                if (mathPopupActive) {
+                    updateMathSelection(event.y)
+                    return true
+                }
                 // 上滑/下滑出符号：竖直位移够大且明显比横向大就锁住这颗键
-                if (pressed < keys.size && keys[pressed].type == Key.T_CHAR && swipeStyle != 2) {
+                if (mode == KeyboardLayout.MODE_LETTERS && pressed < keys.size &&
+                    keys[pressed].type == Key.T_CHAR && swipeStyle != 2
+                ) {
                     val dx = event.x - downX
                     val dy = event.y - downY
                     val wanted = if (swipeStyle == 0) 1 else 2
@@ -639,6 +740,18 @@ class KeySurface(context: Context) : View(context) {
             MotionEvent.ACTION_UP -> {
                 handler.removeCallbacks(longPressRunnable); handler.removeCallbacks(langImeLongPress)
                 cancelRepeat()
+                if (mathPopupActive) {
+                    val symbol = mathSymbols.getOrNull(mathSelected)
+                    mathPopupActive = false
+                    mathAnchor = null
+                    pressed = -1
+                    animatePress(0f, 120L)
+                    invalidate()
+                    onPressVisualChanged?.invoke()
+                    if (!symbol.isNullOrEmpty()) listener?.onText(symbol)
+                    longPressConsumed = false
+                    return true
+                }
                 if (swipeDir != 0) {
                     val symbol = if (pressed in keys.indices) altSymbol(keys[pressed], swipeDir) else null
                     swipeDir = 0
@@ -676,6 +789,8 @@ class KeySurface(context: Context) : View(context) {
                 handler.removeCallbacks(longPressRunnable); handler.removeCallbacks(langImeLongPress)
                 cancelRepeat()
                 cancelPopup()
+                mathPopupActive = false
+                mathAnchor = null
                 swipeDir = 0
                 animatePress(0f, 120L)
                 pressed = -1

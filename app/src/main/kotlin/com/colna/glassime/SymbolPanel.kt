@@ -20,7 +20,11 @@ import android.widget.TextView
 class SymbolPanel(private val service: GlassImeService) : LinearLayout(service) {
 
     private val title = TextView(service)
+    private val emojiButton = TextView(service)
     private val closeButton = TextView(service)
+
+    /** 从符号面板跳去表情面板。 */
+    var onEmoji: (() -> Unit)? = null
     private val grid = GridLayout(service)
     private var dark = false
 
@@ -66,6 +70,12 @@ class SymbolPanel(private val service: GlassImeService) : LinearLayout(service) 
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
         }
+        emojiButton.apply {
+            text = "☺"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
+            setOnClickListener { onEmoji?.invoke() }
+        }
         closeButton.apply {
             text = "收起"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
@@ -73,6 +83,7 @@ class SymbolPanel(private val service: GlassImeService) : LinearLayout(service) 
             setOnClickListener { hide() }
         }
         header.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(emojiButton)
         header.addView(closeButton)
         addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46f)))
 
@@ -159,6 +170,7 @@ class SymbolPanel(private val service: GlassImeService) : LinearLayout(service) 
         }
         title.setTextColor(if (dark) 0xFFF2F3F5.toInt() else 0xFF15171C.toInt())
         closeButton.setTextColor(accent)
+        emojiButton.setTextColor(if (dark) 0xFFE8EAED.toInt() else 0xFF1B1D24.toInt())
         val cellColor = if (dark) 0xFF2A2D33.toInt() else 0xFFFFFFFF.toInt()
         val textColor = if (dark) 0xFFE8EAED.toInt() else 0xFF1B1D24.toInt()
         for (i in 0 until grid.childCount) {

@@ -88,6 +88,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
             listener = object : KeySurface.Listener {
                 override fun onText(text: String) {
                     if (text.isEmpty()) return
+                    android.util.Log.d("GlassIME", "onText: " + text)
                     if (service.prefs.chineseMode) {
                         if (RimeEngine.isReady()) {
                             handleRimeText(text)
@@ -256,7 +257,12 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
 
         panel = ClipboardPanel(service)
         emojiPanel = EmojiPanel(service)
-        symbolPanel = SymbolPanel(service)
+        symbolPanel = SymbolPanel(service).apply {
+            onEmoji = {
+                symbolPanel.hide()
+                emojiPanel.show()
+            }
+        }
 
         surface.onPressVisualChanged = { invalidate() }
 

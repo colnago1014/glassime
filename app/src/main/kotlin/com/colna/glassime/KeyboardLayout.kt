@@ -74,7 +74,7 @@ object KeyboardLayout {
                 Key.ch("7"),
                 Key.ch("8"),
                 Key.ch("9"),
-                Key(Key.T_EMOJI, "☺", null, 1f),
+                Key.special(Key.T_MODE, "ABC", 1f, "l"),
             ),
         )
         rows.add(
