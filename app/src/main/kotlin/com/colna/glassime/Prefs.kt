@@ -9,6 +9,11 @@ class Prefs(context: Context) {
     private val sp: SharedPreferences =
         context.applicationContext.getSharedPreferences("glassime_settings", Context.MODE_PRIVATE)
 
+    /** 震动强度百分比（30-150），默认 100。 */
+    var hapticStrength: Int
+        get() = sp.getInt("haptic_strength", 100)
+        set(value) = sp.edit().putInt("haptic_strength", value).apply()
+
     var hapticsEnabled: Boolean
         get() = sp.getBoolean("haptics", true)
         set(value) = sp.edit().putBoolean("haptics", value).apply()

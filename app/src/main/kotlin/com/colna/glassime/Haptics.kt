@@ -2,6 +2,7 @@ package com.colna.glassime
 
 import android.content.Context
 import android.os.Build
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -16,7 +17,7 @@ import android.view.View
  * 系统不认（返回 false）时退回 Vibrator，用 oneShot 而不是预置效果——
  * 小米平板的预置 TICK/CLICK 会返回 IGNORED_UNSUPPORTED，等于没振。
  */
-class Haptics(context: Context) {
+class Haptics(private val context: Context) {
 
     companion object {
         const val LIGHT = 0
@@ -42,6 +43,9 @@ class Haptics(context: Context) {
     val available: Boolean
         get() = vibrator?.hasVibrator() == true
 
+    /** 震动强度倍率：1.0 = 默认，可在设置里调。 */
+    var strengthScale: Float = 1f
+
     fun tick(view: View?, strength: Int) {
         if (!enabled) return
         // 直接走 Vibrator：很多 ROM 关掉「触感反馈」后 performHapticFeedback 不震
@@ -49,17 +53,45 @@ class Haptics(context: Context) {
         vibrateDirect(strength)
     }
 
+    /**
+     * 系统「触感反馈」关着的时候，平台会把 TOUCH 用途的振动标成 ignored_for_settings 直接丢弃，
+     * 这时改用闹钟通道，保证键盘自己的震动开关仍然有效。
+     */
+    private fun attributes(): VibrationAttributes {
+        val systemTouchOn = try {
+            android.provider.Settings.System.getInt(
+                context.contentResolver,
+                android.provider.Settings.System.HAPTIC_FEEDBACK_ENABLED,
+                1,
+            ) == 1
+        } catch (_: Throwable) {
+            true
+        }
+        val usage = if (systemTouchOn) {
+            VibrationAttributes.USAGE_TOUCH
+        } else {
+            VibrationAttributes.USAGE_ALARM
+        }
+        return VibrationAttributes.createForUsage(usage)
+    }
+
     private fun vibrateDirect(strength: Int) {
         val v = vibrator ?: return
         try {
-            val ms = if (strength == LIGHT) 8L else 16L
-            val amplitude = if (strength == LIGHT) 90 else 180
+            val baseMs = if (strength == LIGHT) 16L else 28L
+            val baseAmp = if (strength == LIGHT) 165 else 240
+            val ms = (baseMs * strengthScale).toLong().coerceIn(5L, 120L)
+            val amplitude = (baseAmp * strengthScale).toInt().coerceIn(1, 255)
             val effect = if (v.hasAmplitudeControl()) {
                 VibrationEffect.createOneShot(ms, amplitude)
             } else {
                 VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE)
             }
-            v.vibrate(effect)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                v.vibrate(effect, attributes())
+            } else {
+                v.vibrate(effect)
+            }
         } catch (_: Throwable) {
             // 某些 ROM 在后台禁震动，别让输入法崩掉
         }

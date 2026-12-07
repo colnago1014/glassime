@@ -161,6 +161,9 @@ class SettingsActivity : Activity() {
         addRow("手感", "震动 反馈 摸 haptic vibrate 手感 zhendong fankui shougan", switchRow(
             "按键震动", "每按一下给一点反馈", prefs.hapticsEnabled,
         ) { prefs.hapticsEnabled = it }.view)
+        addRow("手感", "震动 强度 力度 haptic strength zhendong qiangdu lidu", seekRow(
+            "震动强度", "%", "（觉得震得轻就调大，150 是上限）", 150, prefs.hapticStrength, prefs.hapticsEnabled,
+        ) { value -> prefs.hapticStrength = value })
         addRow("手感", "音效 声音 按键音 sound yinxiao shengyin anjianyin", switchRow(
             "按键音效", "系统铃声静音时自动改走媒体音量", prefs.soundEnabled,
         ) { prefs.soundEnabled = it }.view)

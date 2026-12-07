@@ -79,6 +79,8 @@ class GlassImeService : InputMethodService() {
     }
 
     fun feedback(view: View?, strength: Int) {
+        haptics.enabled = prefs.hapticsEnabled
+        haptics.strengthScale = prefs.hapticStrength / 100f
         haptics.tick(view, strength)
         sound.play(0.94f + random.nextFloat() * 0.12f)
     }
