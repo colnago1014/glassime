@@ -32,27 +32,25 @@ object KeyboardLayout {
         val bottom = ArrayList<Key>()
         bottom.add(Key.special(Key.T_MODE, "?123", 1.4f, "n"))
         bottom.add(Key(Key.T_LANGIME, "🌐", null, 1.0f))
-        bottom.add(Key.ch(",", 0.9f))
-        bottom.add(Key(Key.T_SPACE, "space", " ", 3.4f))
-        bottom.add(Key.ch(".", 0.9f))
+        bottom.add(Key(Key.T_SPACE, "space", " ", 3.6f))
+        bottom.add(Key.special(Key.T_PUNCT, "。", 1.2f))
         bottom.add(Key.special(Key.T_ENTER, "⏎", 1.5f))
         rows.add(bottom)
         return rows
     }
 
     /**
-     * 数字页（5 列 × 4 行，参考主流输入法）：
-     *   + 1 2 3 ⌫
-     *   − 4 5 6 空格
-     *   × 7 8 9 ☺
-     *   ÷ 符号 0 . ⏎
-     * 左边一列数学符号，右边一列是退格/空格/表情/换行。
+     * 数字页（4 列 × 4 行）：
+     *   1 2 3 ⌫
+     *   4 5 6 空格
+     *   7 8 9 符号
+     *   ABC 0 . ⏎
+     * 右列是退格/空格/符号/回车，左下角 ABC 和字母页的 ?123 在同一位置。
      */
     private fun numbers(): List<List<Key>> {
         val rows = ArrayList<List<Key>>()
         rows.add(
             listOf(
-                Key.ch("+"),
                 Key.ch("1"),
                 Key.ch("2"),
                 Key.ch("3"),
@@ -61,7 +59,6 @@ object KeyboardLayout {
         )
         rows.add(
             listOf(
-                Key.ch("−"),
                 Key.ch("4"),
                 Key.ch("5"),
                 Key.ch("6"),
@@ -70,17 +67,15 @@ object KeyboardLayout {
         )
         rows.add(
             listOf(
-                Key.ch("×"),
                 Key.ch("7"),
                 Key.ch("8"),
                 Key.ch("9"),
-                Key.special(Key.T_MODE, "ABC", 1f, "l"),
+                Key.special(Key.T_SYMBOL, "符号", 1f),
             ),
         )
         rows.add(
             listOf(
-                Key.ch("÷"),
-                Key.special(Key.T_SYMBOL, "符号", 1f),
+                Key.special(Key.T_MODE, "ABC", 1f, "l"),
                 Key.ch("0"),
                 Key.ch("."),
                 Key.special(Key.T_ENTER, "⏎", 1f),

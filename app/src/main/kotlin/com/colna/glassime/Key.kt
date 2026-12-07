@@ -25,6 +25,9 @@ class Key(
         /** 打开可滑动的符号面板。 */
         const val T_SYMBOL = 11
 
+        /** 句号/逗号合并键：中文出「。」，英文出「.」。 */
+        const val T_PUNCT = 12
+
         @JvmStatic
         fun ch(value: String, weight: Float = 1f) = Key(T_CHAR, value, value, weight)
 

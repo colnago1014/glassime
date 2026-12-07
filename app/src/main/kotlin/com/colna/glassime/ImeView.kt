@@ -296,6 +296,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         refreshCandidates()
         PinyinEngine.warmUp(service)
         surface.setSwipeStyle(service.prefs.swipeStyle)
+        surface.setChineseMode(service.prefs.chineseMode)
         // Rime 首次启动要复制数据 + 部署词库，放后台；就绪后自动生效
         if (!RimeEngine.isReady()) {
             Thread {
@@ -377,6 +378,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
             service.clearComposing()
         }
         service.prefs.chineseMode = !service.prefs.chineseMode
+        surface.setChineseMode(service.prefs.chineseMode)
         android.util.Log.d("GlassIME", "lang toggled -> chineseMode=${service.prefs.chineseMode}")
         composing.clear()
         englishWord.clear()

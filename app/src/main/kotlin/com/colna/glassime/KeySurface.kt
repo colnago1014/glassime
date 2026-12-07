@@ -109,6 +109,8 @@ class KeySurface(context: Context) : View(context) {
     // 空格滑动移光标
     private var cursorSteps = 0
     private var cursorMoved = false
+    /** 这一次按下之后手指是否真的移动超过 touchSlop。 */
+    private var movedBeyondSlop = false
 
     // 上滑/下滑出符号
     private var swipeDir = 0 // 0 无 / 1 上滑 / 2 下滑
@@ -125,6 +127,19 @@ class KeySurface(context: Context) : View(context) {
 
     /** 滑动符号方向：0 = 微信式（上滑出符号）/ 1 = Gboard 式（下滑出符号）/ 2 = 关闭 */
     private var swipeStyle = 0
+
+    /** 当前是否中文模式：决定「。」/「.」和句读键的显示。 */
+    private var chineseMode = true
+
+    fun setChineseMode(chinese: Boolean) {
+        if (chinese != chineseMode) {
+            chineseMode = chinese
+            rebuildLabels()
+        }
+    }
+
+    /** 句读键的显示文字：中文「。」，英文「.」。 */
+    private fun punctLabel(): String = if (chineseMode) "。" else "."
 
     fun setSwipeStyle(style: Int) {
         if (style != swipeStyle) {
@@ -349,6 +364,9 @@ class KeySurface(context: Context) : View(context) {
         return symbolLayer[ch]
     }
 
+    /** 句读键长按弹出的常用标点。 */
+    private val punctuationRow = listOf("。", "，", "、", "！", "？", "；", "：", "…", "“", "”")
+
     private val variants: Map<Char, List<String>> = mapOf(
         'a' to listOf("a", "à", "á", "â", "ä", "æ", "ã", "å"),
         'c' to listOf("c", "ç", "ć", "č"),
@@ -510,11 +528,18 @@ class KeySurface(context: Context) : View(context) {
     fun popupRowRect(): RectF? {
         val anchor = popupAnchor ?: return null
         if (popupVariants.isEmpty()) return null
-        val itemW = maxOf(anchor.width() * 0.92f, dp(46f))
+        var itemW = maxOf(anchor.width() * 0.92f, dp(46f))
         val h = anchor.height() * 0.95f
+        // 项目太多时按屏幕宽度缩小，避免 totalW 超过屏幕导致 coerceIn 崩溃
+        val available = (width - dp(8f)).coerceAtLeast(dp(40f))
+        if (itemW * popupVariants.size > available) {
+            itemW = available / popupVariants.size
+        }
         val totalW = itemW * popupVariants.size
+        val minLeft = dp(4f)
+        val maxLeft = (width - totalW - dp(4f)).coerceAtLeast(minLeft)
         var left = anchor.centerX() - totalW / 2f
-        left = left.coerceIn(dp(4f), width - totalW - dp(4f))
+        left = left.coerceIn(minLeft, maxLeft)
         val top = anchor.top - h - dp(10f)
         return RectF(left, top, left + totalW, top + h)
     }
@@ -522,6 +547,17 @@ class KeySurface(context: Context) : View(context) {
     private fun startPopup() {
         if (pressed !in keys.indices) return
         val key = keys[pressed]
+        if (key.type == Key.T_PUNCT) {
+            popupVariants = punctuationRow
+            popupSelected = 0
+            popupAnchor = RectF(rects[pressed])
+            popupActive = true
+            longPressConsumed = true
+            listener?.onFeedback(Haptics.LIGHT)
+            invalidate()
+            onPressVisualChanged?.invoke()
+            return
+        }
         if (key.type != Key.T_CHAR) return
         val ch = key.value?.lowercase()?.firstOrNull() ?: return
         val list = variants[ch] ?: return
@@ -644,7 +680,7 @@ class KeySurface(context: Context) : View(context) {
             keyPaint.alpha = 255
         }
 
-        var label = key.label
+        var label = if (key.type == Key.T_PUNCT) punctLabel() else key.label
         labelPaint.color = keyTextColor(key)
         labelPaint.typeface = if (isModifierKey(key) || key.type == Key.T_SPACE) regularTypeface else mediumTypeface
 
@@ -773,6 +809,7 @@ class KeySurface(context: Context) : View(context) {
                 downY = event.y
                 cursorSteps = 0
                 cursorMoved = false
+                movedBeyondSlop = false
                 swipeDir = 0
                 animatePress(1f, 90L)
                 val key = keys[index]
@@ -780,7 +817,7 @@ class KeySurface(context: Context) : View(context) {
                 if (key.type == Key.T_BACKSPACE) {
                     repeatActive = true
                     handler.postDelayed(repeater, REPEAT_DELAY_MS)
-                } else if (key.type == Key.T_CHAR) {
+                } else if (key.type == Key.T_CHAR || key.type == Key.T_PUNCT) {
                     handler.postDelayed(longPressRunnable, LONG_PRESS_MS)
                 } else if (key.type == Key.T_LANGIME) {
                     handler.postDelayed(langImeLongPress, LONG_PRESS_MS)
@@ -847,6 +884,7 @@ class KeySurface(context: Context) : View(context) {
                     return true
                 }
                 if (Math.abs(event.x - downX) > touchSlop || Math.abs(event.y - downY) > touchSlop) {
+                    movedBeyondSlop = true
                     handler.removeCallbacks(longPressRunnable); handler.removeCallbacks(langImeLongPress)
                 }
                 val index = indexAt(event.x, event.y)
@@ -898,7 +936,11 @@ class KeySurface(context: Context) : View(context) {
                     pressed = -1
                     // 以抬起位置为准派发：快速甩动时最后一次 MOVE 可能被节流，
                     // 旧写法要求「抬起点算出的键 == 最后按下的键」，对不上就整次丢掉（表现为卡住）
-                    val upIndex = indexAt(event.x, event.y).let { if (it >= 0) it else lastPressed }
+                    val upIndex = if (movedBeyondSlop) {
+                        indexAt(event.x, event.y).let { if (it >= 0) it else lastPressed }
+                    } else {
+                        lastPressed
+                    }
                     if (!wasCursorMove && upIndex in keys.indices) {
                         val key = keys[upIndex]
                         val skip = longPressConsumed && key.type == Key.T_BACKSPACE
@@ -983,6 +1025,7 @@ class KeySurface(context: Context) : View(context) {
             Key.T_EMOJI -> listener.onEmoji()
             Key.T_LANGIME -> if (!longPressConsumed) listener.onLanguage()
             Key.T_SYMBOL -> listener.onSymbols()
+            Key.T_PUNCT -> listener.onText(punctLabel())
             Key.T_HIDE -> listener.onHide()
         }
     }
