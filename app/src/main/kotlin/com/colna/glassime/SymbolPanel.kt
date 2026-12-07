@@ -1,7 +1,5 @@
 package com.colna.glassime
 
-import android.content.Context
-import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
@@ -9,24 +7,29 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.GridLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
 /**
- * 可滑动的符号面板：分类列出常用符号，点一下直接上屏，面板保持打开。
- * 结构参考主流输入法：顶部标题 + 收起，下面是可以上下滚动的符号网格。
+ * 可滑动的符号面板：
+ *  - 顶部：标题 + 表情入口 + 收起
+ *  - 中间：按分类分组的符号网格，字号/格高按屏幕尺寸自适应
+ *  - 底部：分类栏，点一下带平滑滚动跳到对应分组
  */
 class SymbolPanel(private val service: GlassImeService) : LinearLayout(service) {
 
     private val title = TextView(service)
     private val emojiButton = TextView(service)
     private val closeButton = TextView(service)
+    private val grid = GridLayout(service)
+    private val scroll = ScrollView(service)
+    private val tabsRow = LinearLayout(service)
+    private var dark = false
 
     /** 从符号面板跳去表情面板。 */
     var onEmoji: (() -> Unit)? = null
-    private val grid = GridLayout(service)
-    private var dark = false
 
     private val groups: List<Pair<String, List<String>>> = listOf(
         "常用标点" to listOf(
@@ -43,17 +46,30 @@ class SymbolPanel(private val service: GlassImeService) : LinearLayout(service) 
             "+", "−", "×", "÷", "=", "≠", "≈", "≡", "≤", "≥", "<", ">",
             "±", "∞", "√", "∑", "∏", "∫", "π", "°", "‰", "％", "∵", "∴",
         ),
-        "数字序号 / 箭头" to listOf(
+        "序号箭头" to listOf(
             "①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩",
             "Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ", "Ⅴ", "→", "←", "↑", "↓", "↔", "⇒", "⇐",
         ),
-        "货币 / 其他" to listOf(
+        "货币其他" to listOf(
             "¥", "$", "€", "£", "₩", "₽", "©", "®", "™", "✓", "✗", "★",
             "☆", "♦", "♠", "♥", "♣", "♪", "♫", "※", "§", "¶", "†", "‡",
         ),
     )
 
     private val density = resources.displayMetrics.density
+    private val labelViews = ArrayList<TextView>()
+    private val tabViews = ArrayList<TextView>()
+    private var selectedTab = 0
+
+    /** 按屏幕最小宽度分档，平板格子更大、手机更紧凑。 */
+    private val compact: Boolean
+        get() = resources.configuration.smallestScreenWidthDp < 400
+
+    private val cellHeight: Int
+        get() = dp(if (compact) 46f else if (resources.configuration.smallestScreenWidthDp < 600) 52f else 60f)
+
+    private val cellTextSp: Float
+        get() = if (compact) 19f else if (resources.configuration.smallestScreenWidthDp < 600) 22f else 25f
 
     init {
         orientation = VERTICAL
@@ -88,25 +104,37 @@ class SymbolPanel(private val service: GlassImeService) : LinearLayout(service) 
         addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46f)))
 
         grid.columnCount = COLUMNS
-        grid.setPadding(dp(10f), dp(4f), dp(10f), dp(20f))
-
-        val scroll = ScrollView(service).apply { isFillViewport = true }
+        grid.setPadding(dp(10f), dp(4f), dp(10f), dp(12f))
+        scroll.isFillViewport = true
         scroll.addView(
             grid,
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
         )
         addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
+        // 底部分类栏
+        tabsRow.orientation = HORIZONTAL
+        tabsRow.gravity = Gravity.CENTER_VERTICAL
+        tabsRow.setPadding(dp(8f), 0, dp(8f), 0)
+        val tabsScroll = HorizontalScrollView(service).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(tabsRow)
+        }
+        addView(tabsScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44f)))
+
         buildGrid()
+        buildTabs()
     }
 
     private fun buildGrid() {
         grid.removeAllViews()
+        labelViews.clear()
         for ((groupName, symbols) in groups) {
             val label = TextView(service).apply {
                 text = groupName
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 13f)
             }
+            labelViews.add(label)
             val labelParams = GridLayout.LayoutParams().apply {
                 width = ViewGroup.LayoutParams.MATCH_PARENT
                 height = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -120,18 +148,53 @@ class SymbolPanel(private val service: GlassImeService) : LinearLayout(service) 
                     text = symbol
                     tag = CELL_TAG
                     gravity = Gravity.CENTER
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, cellTextSp)
                     isClickable = true
                     setOnClickListener { commit(symbol) }
                 }
                 val cellParams = GridLayout.LayoutParams().apply {
                     width = 0
-                    height = dp(46f)
+                    height = cellHeight
                     columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
                     setMargins(dp(2f), dp(2f), dp(2f), dp(2f))
                 }
                 grid.addView(cell, cellParams)
             }
+        }
+    }
+
+    private fun buildTabs() {
+        tabsRow.removeAllViews()
+        tabViews.clear()
+        groups.forEachIndexed { index, (name, _) ->
+            val tab = TextView(service).apply {
+                text = name
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 13f)
+                setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+                isClickable = true
+                setOnClickListener {
+                    selectedTab = index
+                    applyTabState()
+                    scrollToGroup(index)
+                }
+            }
+            val params = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { setMargins(dp(4f), 0, dp(4f), 0) }
+            tabsRow.addView(tab, params)
+            tabViews.add(tab)
+        }
+        applyTabState()
+    }
+
+    /** 平滑滚到对应分组；位置要等布局完成才准，所以 post 一下。 */
+    private fun scrollToGroup(index: Int) {
+        val label = labelViews.getOrNull(index) ?: return
+        scroll.post {
+            val target = (label.top - dp(6f)).coerceAtLeast(0)
+            scroll.smoothScrollTo(0, target)
         }
     }
 
@@ -156,6 +219,30 @@ class SymbolPanel(private val service: GlassImeService) : LinearLayout(service) 
     fun setDark(isDark: Boolean) {
         dark = isDark
         applyColors()
+    }
+
+    private fun applyTabState() {
+        val accent = Theme.accent(service, service.prefs)
+        tabViews.forEachIndexed { index, tab ->
+            val active = index == selectedTab
+            tab.setTextColor(
+                when {
+                    active -> if (dark) 0xFF12141A.toInt() else 0xFFFFFFFF.toInt()
+                    dark -> 0xFFB8BDC4.toInt()
+                    else -> 0xFF5A6068.toInt()
+                },
+            )
+            tab.background = GradientDrawable().apply {
+                setColor(
+                    when {
+                        active -> accent
+                        dark -> 0xFF2A2D33.toInt()
+                        else -> 0xFFEDF0F4.toInt()
+                    },
+                )
+                cornerRadius = dp(14f).toFloat()
+            }
+        }
     }
 
     private fun applyColors() {
@@ -185,6 +272,7 @@ class SymbolPanel(private val service: GlassImeService) : LinearLayout(service) 
                 child.setTextColor(if (dark) 0xFF9AA0A6.toInt() else 0xFF6B7178.toInt())
             }
         }
+        applyTabState()
     }
 
     private fun dp(value: Float): Int = (value * density).toInt()

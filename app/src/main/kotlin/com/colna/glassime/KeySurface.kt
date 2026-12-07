@@ -114,21 +114,7 @@ class KeySurface(context: Context) : View(context) {
     private var swipeDir = 0 // 0 无 / 1 上滑 / 2 下滑
     private val swipeThreshold = dp(26f)
 
-    // 三个符号层：数字、标点、括号、数学符号，每层覆盖 26 个字母键
-    /** 数学符号列上滑可选的全部符号。 */
-    private val mathSymbols = listOf(
-        "+", "−", "×", "÷", "=", "≠", "≈", "≤", "≥", "±", "%", "√",
-    )
-    private val mathKeyValues = setOf("+", "−", "×", "÷")
-    private var mathPopupActive = false
-    private var mathSelected = 0
-    private var mathAnchor: RectF? = null
-    /** 上方空间不够时列表向下展开。 */
-    private var mathDownward = false
-    /**
-     * 滑动符号表：26 个字母各对应一个互不重复的符号。
-     * 常用的 ! ? @ # $ % & * - = 放在 a-l 这一行，括号和斜杠放 z-m。
-     */
+    /** 滑动符号表：26 个字母各对应一个互不重复的符号。 */
     private val symbolLayer: Map<Char, String> = buildMap {
         val letters = "qwertyuiopasdfghjklzxcvbnm"
         val symbols = "1234567890!?@#$%&*-=()[]{}/"
@@ -147,69 +133,135 @@ class KeySurface(context: Context) : View(context) {
         }
     }
 
-    private fun isMathKey(key: Key): Boolean =
-        key.type == Key.T_CHAR && key.value != null && key.value in mathKeyValues
-
-    private fun mathItemHeight(): Float {
-        val anchor = mathAnchor ?: return 0f
-        val available = if (mathDownward) {
-            (height - anchor.bottom - dp(10f)).coerceAtLeast(0f)
-        } else {
-            (anchor.top - dp(10f)).coerceAtLeast(0f)
+    /** 「符号」键上滑弹出的快捷符号列表（可滚动）。 */
+    private val quickSymbols = listOf(
+        "，", "。", "！", "？", "、", "；", "：", "…", "—", "·",
+        "“", "”", "‘", "’", "（", "）", "【", "】", "《", "》", "「", "」",
+        "+", "−", "×", "÷", "=", "≠", "≈", "≤", "≥", "±", "%", "√", "°",
+        "@", "#", "&", "*", "/", "\\", "|", "~", "_", "^", "￥",
+    )
+    private var quickActive = false
+    private var quickSelected = 0
+    private var quickWindowFirst = 0
+    private var quickAnchor: RectF? = null
+    /** 上方空间不够时向下展开。 */
+    private var quickDownward = false
+    private val quickScroller = object : Runnable {
+        override fun run() {
+            if (!quickActive) return
+            if (quickWindowFirst + quickVisibleCount() < quickSymbols.size) {
+                quickWindowFirst++
+                quickSelected = (quickWindowFirst + quickVisibleCount() - 1).coerceAtMost(quickSymbols.size - 1)
+                listener?.onFeedback(Haptics.LIGHT)
+                invalidate()
+                onPressVisualChanged?.invoke()
+                handler.postDelayed(this, 90L)
+            }
         }
-        val perItem = available / mathSymbols.size
-        return minOf(anchor.height() * 0.82f, perItem)
     }
 
-    /** 手指越往上，选中越靠后的数学符号。 */
-    private fun updateMathSelection(y: Float) {
-        val anchor = mathAnchor ?: return
-        val itemH = mathItemHeight()
-        if (itemH <= 0f) return
-        val steps = if (mathDownward) {
-            ((y - anchor.bottom) / itemH).toInt()
+    /** 字号/格子大小随屏幕高度自适应，平板大手机小但都在可读范围。 */
+    private fun quickItemHeight(): Float =
+        (height * 0.085f).coerceIn(dp(44f), dp(72f))
+
+    private fun quickVisibleCount(): Int {
+        val anchor = quickAnchor ?: return 1
+        val itemH = quickItemHeight()
+        val available = if (quickDownward) {
+            (height - anchor.bottom - dp(8f)).coerceAtLeast(0f)
         } else {
-            ((anchor.top - y) / itemH).toInt()
+            (anchor.top - dp(8f)).coerceAtLeast(0f)
         }
-        val index = steps.coerceIn(0, mathSymbols.size - 1)
-        if (index != mathSelected) {
-            mathSelected = index
+        return (available / itemH).toInt().coerceAtLeast(1)
+    }
+
+    private fun openQuickSymbols() {
+        quickActive = true
+        quickSelected = 0
+        quickWindowFirst = 0
+        val keyRect = if (pressed in keys.indices) RectF(rects[pressed]) else RectF()
+        quickAnchor = keyRect
+        quickDownward = keyRect.top < quickItemHeight() * 2f
+    }
+
+    /** 手指位置 → 选中项；越过窗口顶端时按超出量滚动列表（不依赖计时器）。 */
+    private fun updateQuickSelection(y: Float) {
+        val anchor = quickAnchor ?: return
+        val itemH = quickItemHeight()
+        val visible = quickVisibleCount()
+        val localRaw = if (quickDownward) {
+            ((y - anchor.bottom - dp(8f)) / itemH).toInt()
+        } else {
+            ((anchor.top - dp(8f) - y) / itemH).toInt()
+        }
+        handler.removeCallbacks(quickScroller)
+
+        val maxFirst = (quickSymbols.size - visible).coerceAtLeast(0)
+        val overshoot = localRaw - (visible - 1)
+        val index = if (overshoot > 0) {
+            // 贴在窗口外面（继续往上拖）：整列跟着滚，选中保持在可见窗口末端
+            quickWindowFirst = overshoot.coerceIn(0, maxFirst)
+            (quickWindowFirst + visible - 1).coerceAtMost(quickSymbols.size - 1)
+        } else if (localRaw < 0) {
+            // 回到按键附近：窗口归位
+            quickWindowFirst = 0
+            0
+        } else {
+            quickWindowFirst = quickWindowFirst.coerceIn(0, maxFirst)
+            (quickWindowFirst + localRaw).coerceAtMost(quickSymbols.size - 1)
+        }
+        if (index != quickSelected) {
+            quickSelected = index
             listener?.onFeedback(Haptics.LIGHT)
             invalidate()
             onPressVisualChanged?.invoke()
         }
     }
 
-    /** 画在数学列上方的一整列可选符号。 */
-    private fun drawMathPopup(canvas: Canvas) {
-        val anchor = mathAnchor ?: return
-        val itemH = mathItemHeight()
-        if (itemH < dp(18f)) return
+    private fun closeQuickSymbols() {
+        handler.removeCallbacks(quickScroller)
+        quickActive = false
+        quickAnchor = null
+    }
+
+    /** 画快捷符号列：大字号、可滚动窗口。 */
+    private fun drawQuickSymbols(canvas: Canvas) {
+        val anchor = quickAnchor ?: return
+        val itemH = quickItemHeight()
+        val visible = quickVisibleCount()
+        val first = quickWindowFirst.coerceAtMost(quickSymbols.size - 1)
+        val last = (first + visible).coerceAtMost(quickSymbols.size)
+        val left = anchor.left
+        val right = anchor.right
         strokePaint.color = if (dark) 0x33FFFFFF else 0x33000000
-        for (i in mathSymbols.indices) {
-            val rect = if (mathDownward) {
-                val top = anchor.bottom + dp(6f) + i * itemH
-                RectF(anchor.left, top + dp(2f), anchor.right, top + itemH - dp(2f))
+        for (i in first until last) {
+            val slot = i - first
+            val rect = if (quickDownward) {
+                val top = anchor.bottom + dp(8f) + slot * itemH
+                RectF(left, top + dp(2f), right, top + itemH - dp(2f))
             } else {
-                val itemBottom = anchor.top - dp(6f) - i * itemH
-                RectF(anchor.left, itemBottom - itemH + dp(2f), anchor.right, itemBottom - dp(2f))
+                val itemBottom = anchor.top - dp(8f) - slot * itemH
+                RectF(left, itemBottom - itemH + dp(2f), right, itemBottom - dp(2f))
             }
-            val selected = i == mathSelected
+            val selected = i == quickSelected
             bubblePaint.shader = null
             bubblePaint.color = when {
                 selected -> accent
                 dark -> 0xF22A2D34.toInt()
                 else -> 0xFAFFFFFF.toInt()
             }
-            canvas.drawRoundRect(rect, dp(11f), dp(11f), bubblePaint)
+            canvas.drawRoundRect(rect, dp(12f), dp(12f), bubblePaint)
             if (selected) {
                 strokePaint.color = if (dark) 0x66FFFFFF else 0x4D000000
-                canvas.drawRoundRect(rect, dp(11f), dp(11f), strokePaint)
+                canvas.drawRoundRect(rect, dp(12f), dp(12f), strokePaint)
             }
-            bubbleTextPaint.color = if (selected) 0xFFFFFFFF.toInt() else if (dark) 0xFFE8EAED.toInt() else 0xFF1B1D24.toInt()
-            bubbleTextPaint.textSize = minOf(rect.height() * 0.56f, rect.width() * 0.6f)
+            bubbleTextPaint.color =
+                if (selected) 0xFFFFFFFF.toInt() else if (dark) 0xFFE8EAED.toInt() else 0xFF1B1D24.toInt()
+            val sizeByHeight = rect.height() * 0.52f
+            val sizeByWidth = rect.width() * 0.42f
+            bubbleTextPaint.textSize = minOf(sizeByHeight, sizeByWidth).coerceAtLeast(dp(14f))
             val baseline = rect.centerY() - (bubbleTextPaint.ascent() + bubbleTextPaint.descent()) / 2f
-            canvas.drawText(mathSymbols[i], rect.centerX(), baseline, bubbleTextPaint)
+            canvas.drawText(quickSymbols[i], rect.centerX(), baseline, bubbleTextPaint)
         }
     }
 
@@ -352,7 +404,7 @@ class KeySurface(context: Context) : View(context) {
         for (i in keys.indices) {
             drawKey(canvas, i, keys[i], rects[i])
         }
-        if (mathPopupActive) drawMathPopup(canvas)
+        if (quickActive) drawQuickSymbols(canvas)
     }
 
     /** 当前按下的字符键要显示的气泡内容；不是字符键返回 null。 */
@@ -668,26 +720,21 @@ class KeySurface(context: Context) : View(context) {
                     updatePopupSelection(event.x)
                     return true
                 }
-                // 数学符号列：向上滑弹出一列计算符号，继续上滑挑选
-                if (!mathPopupActive && pressed < keys.size && isMathKey(keys[pressed])) {
+                // 「符号」键上滑：弹出可滚动的快捷符号列
+                if (!quickActive && pressed < keys.size && keys[pressed].type == Key.T_SYMBOL) {
                     val dy = event.y - downY
                     val dx = event.x - downX
                     if (dy < -swipeThreshold && Math.abs(dy) > Math.abs(dx)) {
-                        mathPopupActive = true
-                        mathSelected = 0
-                        val keyRect = RectF(rects[pressed])
-                        mathAnchor = keyRect
-                        // 上方塞不下整列就往下展开
-                        mathDownward = keyRect.top < mathSymbols.size * dp(20f)
                         handler.removeCallbacks(longPressRunnable); handler.removeCallbacks(langImeLongPress)
+                        openQuickSymbols()
                         listener?.onFeedback(Haptics.LIGHT)
                         invalidate()
                         onPressVisualChanged?.invoke()
                         return true
                     }
                 }
-                if (mathPopupActive) {
-                    updateMathSelection(event.y)
+                if (quickActive) {
+                    updateQuickSelection(event.y)
                     return true
                 }
                 // 上滑/下滑出符号：竖直位移够大且明显比横向大就锁住这颗键
@@ -740,10 +787,9 @@ class KeySurface(context: Context) : View(context) {
             MotionEvent.ACTION_UP -> {
                 handler.removeCallbacks(longPressRunnable); handler.removeCallbacks(langImeLongPress)
                 cancelRepeat()
-                if (mathPopupActive) {
-                    val symbol = mathSymbols.getOrNull(mathSelected)
-                    mathPopupActive = false
-                    mathAnchor = null
+                if (quickActive) {
+                    val symbol = quickSymbols.getOrNull(quickSelected)
+                    closeQuickSymbols()
                     pressed = -1
                     animatePress(0f, 120L)
                     invalidate()
@@ -770,13 +816,17 @@ class KeySurface(context: Context) : View(context) {
                     return true
                 }
                 if (pressed >= 0) {
-                    val index = pressed
+                    val lastPressed = pressed
                     val wasCursorMove = cursorMoved
                     animatePress(0f, 120L)
                     pressed = -1
-                    if (!wasCursorMove && index < keys.size && indexAt(event.x, event.y) == index) {
-                        val skip = longPressConsumed && keys[index].type == Key.T_BACKSPACE
-                        if (!skip) dispatch(keys[index])
+                    // 以抬起位置为准派发：快速甩动时最后一次 MOVE 可能被节流，
+                    // 旧写法要求「抬起点算出的键 == 最后按下的键」，对不上就整次丢掉（表现为卡住）
+                    val upIndex = indexAt(event.x, event.y).let { if (it >= 0) it else lastPressed }
+                    if (!wasCursorMove && upIndex in keys.indices) {
+                        val key = keys[upIndex]
+                        val skip = longPressConsumed && key.type == Key.T_BACKSPACE
+                        if (!skip) dispatch(key)
                     }
                 }
                 longPressConsumed = false
@@ -789,8 +839,7 @@ class KeySurface(context: Context) : View(context) {
                 handler.removeCallbacks(longPressRunnable); handler.removeCallbacks(langImeLongPress)
                 cancelRepeat()
                 cancelPopup()
-                mathPopupActive = false
-                mathAnchor = null
+                closeQuickSymbols()
                 swipeDir = 0
                 animatePress(0f, 120L)
                 pressed = -1
