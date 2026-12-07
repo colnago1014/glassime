@@ -146,16 +146,40 @@ class KeySurface(context: Context) : View(context) {
     private var quickAnchor: RectF? = null
     /** 上方空间不够时向下展开。 */
     private var quickDownward = false
-    private val quickScroller = object : Runnable {
+    /** 边缘自动滚动：正数往后滚，负数往前滚，单位「项/秒」。 */
+    private var quickScrollSpeed = 0f
+    private var quickScrollAcc = 0f
+    private var quickTickerRunning = false
+
+    private val quickTicker = object : Runnable {
         override fun run() {
-            if (!quickActive) return
-            if (quickWindowFirst + quickVisibleCount() < quickSymbols.size) {
-                quickWindowFirst++
-                quickSelected = (quickWindowFirst + quickVisibleCount() - 1).coerceAtMost(quickSymbols.size - 1)
-                listener?.onFeedback(Haptics.LIGHT)
-                invalidate()
-                onPressVisualChanged?.invoke()
-                handler.postDelayed(this, 90L)
+            if (!quickActive) {
+                quickTickerRunning = false
+                return
+            }
+            val visible = quickVisibleCount()
+            val maxFirst = (quickSymbols.size - visible).coerceAtLeast(0)
+            quickScrollAcc += quickScrollSpeed * TICK_MS / 1000f
+            val steps = quickScrollAcc.toInt()
+            if (steps != 0) {
+                quickScrollAcc -= steps
+                val newFirst = (quickWindowFirst + steps).coerceIn(0, maxFirst)
+                if (newFirst != quickWindowFirst) {
+                    quickWindowFirst = newFirst
+                    quickSelected = if (quickScrollSpeed > 0f) {
+                        (quickWindowFirst + visible - 1).coerceAtMost(quickSymbols.size - 1)
+                    } else {
+                        quickWindowFirst
+                    }
+                    listener?.onFeedback(Haptics.LIGHT)
+                    invalidate()
+                    onPressVisualChanged?.invoke()
+                }
+            }
+            if (quickScrollSpeed != 0f) {
+                handler.postDelayed(this, TICK_MS.toLong())
+            } else {
+                quickTickerRunning = false
             }
         }
     }
@@ -179,47 +203,65 @@ class KeySurface(context: Context) : View(context) {
         quickActive = true
         quickSelected = 0
         quickWindowFirst = 0
+        quickScrollSpeed = 0f
+        quickScrollAcc = 0f
         val keyRect = if (pressed in keys.indices) RectF(rects[pressed]) else RectF()
         quickAnchor = keyRect
         quickDownward = keyRect.top < quickItemHeight() * 2f
     }
 
-    /** 手指位置 → 选中项；越过窗口顶端时按超出量滚动列表（不依赖计时器）。 */
+    /**
+     * 手指在窗口内 → 直接选对应项；
+     * 越过窗口顶端/底端 → 进入边缘自动滚动，离边缘越远滚得越快。
+     */
     private fun updateQuickSelection(y: Float) {
         val anchor = quickAnchor ?: return
         val itemH = quickItemHeight()
         val visible = quickVisibleCount()
-        val localRaw = if (quickDownward) {
-            ((y - anchor.bottom - dp(8f)) / itemH).toInt()
-        } else {
-            ((anchor.top - dp(8f) - y) / itemH).toInt()
-        }
-        handler.removeCallbacks(quickScroller)
-
         val maxFirst = (quickSymbols.size - visible).coerceAtLeast(0)
-        val overshoot = localRaw - (visible - 1)
-        val index = if (overshoot > 0) {
-            // 贴在窗口外面（继续往上拖）：整列跟着滚，选中保持在可见窗口末端
-            quickWindowFirst = overshoot.coerceIn(0, maxFirst)
-            (quickWindowFirst + visible - 1).coerceAtMost(quickSymbols.size - 1)
-        } else if (localRaw < 0) {
-            // 回到按键附近：窗口归位
-            quickWindowFirst = 0
-            0
-        } else {
-            quickWindowFirst = quickWindowFirst.coerceIn(0, maxFirst)
-            (quickWindowFirst + localRaw).coerceAtMost(quickSymbols.size - 1)
+
+        // 窗口的「内侧起点」（贴按键那端）与「远端」
+        val nearEdge = if (quickDownward) anchor.bottom + dp(8f) else anchor.top - dp(8f)
+        val farEdge = if (quickDownward) nearEdge + visible * itemH else nearEdge - visible * itemH
+
+        // 手指到远端之外 → 往后滚（越大越快）；到近端之外 → 往前滚
+        val beyondFar = if (quickDownward) (y - farEdge) else (farEdge - y)
+        val beyondNear = if (quickDownward) (nearEdge - y) else (y - nearEdge)
+
+        when {
+            beyondFar > 0f -> setQuickScroll((beyondFar / itemH * SPEED_GAIN).coerceIn(0f, MAX_SPEED))
+            beyondNear > 0f -> setQuickScroll(-(beyondNear / itemH * SPEED_GAIN).coerceIn(0f, MAX_SPEED))
+            else -> {
+                setQuickScroll(0f)
+                // 窗口内：手指位置直接映射到项
+                val local = ((nearEdge - y) / itemH * (if (quickDownward) -1f else 1f)).toInt()
+                    .coerceIn(0, visible - 1)
+                quickWindowFirst = quickWindowFirst.coerceIn(0, maxFirst)
+                val index = (quickWindowFirst + local).coerceAtMost(quickSymbols.size - 1)
+                if (index != quickSelected) {
+                    quickSelected = index
+                    invalidate()
+                    onPressVisualChanged?.invoke()
+                }
+            }
         }
-        if (index != quickSelected) {
-            quickSelected = index
-            listener?.onFeedback(Haptics.LIGHT)
-            invalidate()
-            onPressVisualChanged?.invoke()
+    }
+
+    private fun setQuickScroll(speed: Float) {
+        quickScrollSpeed = speed
+        if (speed != 0f) {
+            if (!quickTickerRunning) {
+                quickTickerRunning = true
+                handler.post(quickTicker)
+            }
+        } else if (quickTickerRunning) {
+            handler.removeCallbacks(quickTicker)
+            quickTickerRunning = false
         }
     }
 
     private fun closeQuickSymbols() {
-        handler.removeCallbacks(quickScroller)
+        setQuickScroll(0f)
         quickActive = false
         quickAnchor = null
     }
@@ -727,6 +769,8 @@ class KeySurface(context: Context) : View(context) {
                     if (dy < -swipeThreshold && Math.abs(dy) > Math.abs(dx)) {
                         handler.removeCallbacks(longPressRunnable); handler.removeCallbacks(langImeLongPress)
                         openQuickSymbols()
+                        // 打开后立刻按当前位置算一次：手指停在上方不动时也能开始滚
+                        updateQuickSelection(event.y)
                         listener?.onFeedback(Haptics.LIGHT)
                         invalidate()
                         onPressVisualChanged?.invoke()
@@ -915,5 +959,11 @@ class KeySurface(context: Context) : View(context) {
         private const val REPEAT_DELAY_MS = 380L
         private const val REPEAT_INTERVAL_MS = 55L
         private const val LONG_PRESS_MS = 380L
+        /** 边缘自动滚动的刷新间隔。 */
+        private const val TICK_MS = 30
+        /** 手指超出边缘 1 个格子 = 每秒滚 10 项。 */
+        private const val SPEED_GAIN = 10f
+        /** 最快每秒滚 80 项。 */
+        private const val MAX_SPEED = 80f
     }
 }
