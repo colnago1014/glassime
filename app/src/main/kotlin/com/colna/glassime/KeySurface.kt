@@ -698,24 +698,34 @@ class KeySurface(context: Context) : View(context) {
         }
 
         val baseline = rect.centerY() - (labelPaint.ascent() + labelPaint.descent()) / 2f
-        canvas.drawText(label, rect.centerX(), baseline, labelPaint)
+        // 有角落提示时，字母往反方向让一点，避免压到小字
+        val letterKeyWithHint = mode == KeyboardLayout.MODE_LETTERS && key.type == Key.T_CHAR &&
+            swipeStyle != 2 && key.value?.firstOrNull()?.isLetter() == true
+        val letterShift = if (letterKeyWithHint) {
+            if (swipeStyle == 0) rect.height() * 0.06f else -rect.height() * 0.06f
+        } else {
+            0f
+        }
+        canvas.drawText(label, rect.centerX(), baseline + letterShift, labelPaint)
 
-        // 字母键上/下角提示：按当前方案显示滑动会出什么符号
-        if (mode == KeyboardLayout.MODE_LETTERS && key.type == Key.T_CHAR && swipeStyle != 2 &&
-            key.value?.firstOrNull()?.isLetter() == true
-        ) {
+        // 字母键角落提示：按当前方案显示滑动会出什么符号（右下角/右上角小字）
+        if (letterKeyWithHint) {
             val upStyle = swipeStyle == 0
             val symbol = altSymbol(key, if (upStyle) 1 else 2)
             if (symbol != null) {
-                hintPaint.color = if (dark) 0x80FFFFFF.toInt() else 0x8A000000.toInt()
-                hintPaint.textSize = minOf(rect.height() * 0.21f, rect.width() * 0.28f).coerceAtLeast(dp(8f))
-                val padY = rect.height() * 0.11f
-                val baseline = if (upStyle) {
+                hintPaint.textAlign = Paint.Align.RIGHT
+                hintPaint.color = if (dark) 0x8CFFFFFF.toInt() else 0x8C000000.toInt()
+                hintPaint.textSize = minOf(rect.height() * 0.16f, rect.width() * 0.22f)
+                    .coerceIn(dp(6f), dp(11f))
+                val padX = rect.width() * 0.12f
+                val padY = rect.height() * 0.10f
+                val hintBaseline = if (upStyle) {
                     rect.top + padY - hintPaint.ascent()
                 } else {
                     rect.bottom - padY - hintPaint.descent()
                 }
-                canvas.drawText(symbol, rect.centerX(), baseline, hintPaint)
+                canvas.drawText(symbol, rect.right - padX, hintBaseline, hintPaint)
+                hintPaint.textAlign = Paint.Align.CENTER
             }
         }
 
