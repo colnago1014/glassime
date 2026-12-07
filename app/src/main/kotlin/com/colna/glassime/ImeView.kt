@@ -650,7 +650,10 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         )
         panel.measure(exactlyW, exactlyH)
         emojiPanel.measure(exactlyW, exactlyH)
-        symbolPanel.measure(exactlyW, exactlyH)
+        symbolPanel.measure(
+            exactlyW,
+            MeasureSpec.makeMeasureSpec((height - dp(CLIP_BAR_HEIGHT_DP).toInt()).coerceAtLeast(1), MeasureSpec.EXACTLY),
+        )
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -669,7 +672,7 @@ class ImeView(private val service: GlassImeService) : ViewGroup(service) {
         surface.layout(0, barH, width, height - bottomGap - bottomPad)
         panel.layout(0, 0, width, height)
         emojiPanel.layout(0, 0, width, height)
-        symbolPanel.layout(0, 0, width, height)
+        symbolPanel.layout(0, barH, width, height)
     }
 
     override fun generateDefaultLayoutParams(): LayoutParams =

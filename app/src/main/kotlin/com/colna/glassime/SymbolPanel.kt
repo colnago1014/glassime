@@ -210,18 +210,16 @@ class SymbolPanel(private val service: GlassImeService) : LinearLayout(service) 
     fun show() {
         applyColors()
         visibility = VISIBLE
-        // 从下往上淡入，和键盘其它面板保持一致
-        translationY = dp(16f).toFloat()
+        translationY = 0f
         alpha = 0f
-        animate().translationY(0f).alpha(1f).setDuration(150L).start()
+        animate().alpha(1f).setDuration(120L).start()
     }
 
     fun hide() {
-        animate().alpha(0f).translationY(dp(16f).toFloat()).setDuration(110L)
+        animate().alpha(0f).setDuration(90L)
             .withEndAction {
                 visibility = GONE
                 alpha = 1f
-                translationY = 0f
             }
             .start()
     }
@@ -258,12 +256,9 @@ class SymbolPanel(private val service: GlassImeService) : LinearLayout(service) 
     private fun applyColors() {
         val accent = Theme.accent(service, service.prefs)
         background = GradientDrawable().apply {
-            setColor(if (dark) 0xF2121418.toInt() else 0xF2F7F8FA.toInt())
-            cornerRadii = floatArrayOf(
-                dp(22f).toFloat(), dp(22f).toFloat(),
-                dp(22f).toFloat(), dp(22f).toFloat(),
-                0f, 0f, 0f, 0f,
-            )
+            // 整页替换键盘，不透明、不带圆角，避免看起来像浮在键盘上的第二层
+            setColor(if (dark) 0xFF17181C.toInt() else 0xFFF7F8FA.toInt())
+            cornerRadius = 0f
         }
         title.setTextColor(if (dark) 0xFFF2F3F5.toInt() else 0xFF15171C.toInt())
         closeButton.setTextColor(accent)

@@ -44,23 +44,8 @@ class Haptics(context: Context) {
 
     fun tick(view: View?, strength: Int) {
         if (!enabled) return
-
-        val constant = if (strength == LIGHT) {
-            HapticFeedbackConstants.KEYBOARD_TAP
-        } else {
-            HapticFeedbackConstants.LONG_PRESS
-        }
-        if (view != null) {
-            try {
-                val handled = view.performHapticFeedback(
-                    constant,
-                    HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING,
-                )
-                if (handled) return
-            } catch (_: Throwable) {
-                // 掉到下面的 Vibrator 兜底
-            }
-        }
+        // 直接走 Vibrator：很多 ROM 关掉「触感反馈」后 performHapticFeedback 不震
+        // （返回 true 但没效果），键盘就废了震动。这里统一直连，保证按一下震一下。
         vibrateDirect(strength)
     }
 

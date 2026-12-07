@@ -594,6 +594,7 @@ class KeySurface(context: Context) : View(context) {
         onPressVisualChanged?.invoke()
         if (hadPopup && !selected.isNullOrEmpty()) {
             listener?.onText(selected)
+            listener?.onFeedback(Haptics.MEDIUM)
         }
     }
 
@@ -918,7 +919,10 @@ class KeySurface(context: Context) : View(context) {
                     animatePress(0f, 120L)
                     invalidate()
                     onPressVisualChanged?.invoke()
-                    if (!symbol.isNullOrEmpty()) listener?.onText(symbol)
+                    if (!symbol.isNullOrEmpty()) {
+                        listener?.onText(symbol)
+                        listener?.onFeedback(Haptics.MEDIUM)
+                    }
                     longPressConsumed = false
                     return true
                 }
@@ -929,7 +933,10 @@ class KeySurface(context: Context) : View(context) {
                     animatePress(0f, 120L)
                     invalidate()
                     onPressVisualChanged?.invoke()
-                    if (!symbol.isNullOrEmpty()) listener?.onText(symbol)
+                    if (!symbol.isNullOrEmpty()) {
+                        listener?.onText(symbol)
+                        listener?.onFeedback(Haptics.MEDIUM)
+                    }
                     longPressConsumed = false
                     return true
                 }
